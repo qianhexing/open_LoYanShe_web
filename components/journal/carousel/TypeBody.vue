@@ -1,17 +1,19 @@
 <!--
   按 journal.pk_type 调度类型内容组件，便于列表/轮播等场景复用。
+  类型组件按需异步加载，减轻轮播首屏 JS。
 -->
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { computed, defineAsyncComponent, type Component } from 'vue'
 import type { Journal } from '@/types/api'
-import TypeNote from '@/components/journal/carousel/TypeNote.vue'
-import TypePost from '@/components/journal/carousel/TypePost.vue'
-import TypeClothes from '@/components/journal/carousel/TypeClothes.vue'
-import TypeMatching from '@/components/journal/carousel/TypeMatching.vue'
-import TypeLibrary from '@/components/journal/carousel/TypeLibrary.vue'
-import TypePlan from '@/components/journal/carousel/TypePlan.vue'
-import TypeScene from '@/components/journal/carousel/TypeScene.vue'
 import TypeNoteFallback from '@/components/journal/carousel/TypeNoteFallback.vue'
+
+const TypeNote = defineAsyncComponent(() => import('@/components/journal/carousel/TypeNote.vue'))
+const TypePost = defineAsyncComponent(() => import('@/components/journal/carousel/TypePost.vue'))
+const TypeClothes = defineAsyncComponent(() => import('@/components/journal/carousel/TypeClothes.vue'))
+const TypeMatching = defineAsyncComponent(() => import('@/components/journal/carousel/TypeMatching.vue'))
+const TypeLibrary = defineAsyncComponent(() => import('@/components/journal/carousel/TypeLibrary.vue'))
+const TypePlan = defineAsyncComponent(() => import('@/components/journal/carousel/TypePlan.vue'))
+const TypeScene = defineAsyncComponent(() => import('@/components/journal/carousel/TypeScene.vue'))
 
 const props = withDefaults(
   defineProps<{
@@ -38,14 +40,19 @@ const typeComponent = computed(() => TYPE_MAP[props.journal.pk_type] ?? null)
 
 <template>
   <div class="journal-carousel-type-body contents">
-    <component
-      :is="typeComponent"
-      v-if="typeComponent"
-      :journal="journal"
-      :image-params="imageParams"
-      :active="active"
-      class="min-h-0 h-full w-full flex-1"
-    />
-    <TypeNoteFallback v-else :journal="journal" />
+    <Suspense>
+      <component
+        :is="typeComponent"
+        v-if="typeComponent"
+        :journal="journal"
+        :image-params="imageParams"
+        :active="active"
+        class="min-h-0 h-full w-full flex-1"
+      />
+      <template #fallback>
+        <div class="min-h-0 h-full w-full flex-1" aria-hidden="true" />
+      </template>
+    </Suspense>
+    <TypeNoteFallback v-if="!typeComponent" :journal="journal" />
   </div>
 </template>

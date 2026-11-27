@@ -154,7 +154,7 @@ import type { InsertMatchingListParams, UpdateMatchingListParams } from '@/api/m
 import type { WardrobeClothes } from '@/types/api'
 import QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import WardrobeClothesChoose from '@/components/Wardrobe/WardrobeClothesChoose.vue'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 
 interface MainStyleOption {
@@ -283,7 +283,7 @@ const fetchUpload = async (file: { file?: File; url?: string }) => {
   if (!file) return ''
   try {
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       return res.file_url ?? ''
     }
     if (file.url) {

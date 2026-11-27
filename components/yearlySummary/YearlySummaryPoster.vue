@@ -37,11 +37,12 @@
         </button>
         <button
           @click="downloadPoster"
-          :disabled="generating || !drawComplete"
-          class="bg-[#000] px-8 py-2 bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white font-bold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg flex items-center gap-2"
+          :disabled="generating || saving || !drawComplete"
+          class="px-8 py-2 bg-qhx-primary hover:bg-qhx-primaryHover text-white font-bold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-qhx-primary/30 flex items-center gap-2"
         >
-          <span v-if="!generating">保存图片</span>
-          <span v-else>处理中...</span>
+          <span v-if="saving">保存中...</span>
+          <span v-else-if="generating">处理中...</span>
+          <span v-else>{{ isAppWebView ? '保存到相册' : '保存图片' }}</span>
         </button>
       </div>
     </div>
@@ -51,7 +52,14 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import type { YearlySummaryData } from '@/api/yearlySummary'
+import QhxModal from '@/components/Qhx/Modal.vue'
+import {
+  isAlbumSaveAppShell,
+  isHtml5PlusWebView,
+  saveImageFromUrl,
+} from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 
 const props = defineProps<{
   modelValue: boolean
@@ -61,11 +69,25 @@ const props = defineProps<{
 
 const emit = defineEmits(['update:modelValue'])
 
+const toast = useToast()
+/** uni / iOS / Android 壳内优先「保存到相册」文案与上传链路 */
+const isAppWebView = computed(() => isAlbumSaveAppShell())
+
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const generating = ref(false)
+const saving = ref(false)
 const drawComplete = ref(false)
 const scale = ref(1)
 const canvasHeight = ref(1334)
+
+type StatItem = { label: string; value: number }
+
+const STATS_MAX_COLS = 5
+const STAT_LABEL_LINE_HEIGHT = 16
+const STAT_VALUE_HEIGHT = 36
+const STAT_ROW_GAP = 18
+const STAT_BLOCK_TOP = 48
+const STAT_BLOCK_BOTTOM = 24
 
 const formatNumber = (num: number): string => {
   return num.toLocaleString('zh-CN')
@@ -147,24 +169,129 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath()
 }
 
-// 文本换行计算辅助函数
-const getWrappedLines = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
-    const words = text.split('')
-    const lines = []
-    let currentLine = words[0]
-
-    for (let i = 1; i < words.length; i++) {
-        const word = words[i]
-        const width = ctx.measureText(currentLine + word).width
-        if (width < maxWidth) {
-            currentLine += word
-        } else {
-            lines.push(currentLine)
-            currentLine = word
-        }
+/** 按像素宽度换行；可选限制行数并在末行加省略号 */
+const getWrappedLines = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines = Number.POSITIVE_INFINITY
+): string[] => {
+  if (!text) return []
+  if (maxWidth <= 0) return [text]
+  const lines: string[] = []
+  let line = ''
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!
+    const test = line + ch
+    if (ctx.measureText(test).width > maxWidth && line) {
+      lines.push(line)
+      line = ch
+      if (lines.length >= maxLines) break
+    } else {
+      line = test
     }
-    lines.push(currentLine)
-    return lines
+  }
+  if (lines.length < maxLines && line) {
+    lines.push(line)
+  } else if (lines.length >= maxLines && (line || text.length > lines.join('').length)) {
+    let last = lines[lines.length - 1] || line
+    while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1)
+    }
+    lines[lines.length - 1] = `${last}…`
+  }
+  return lines
+}
+
+const truncateToWidth = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string => {
+  if (!text) return ''
+  if (ctx.measureText(text).width <= maxWidth) return text
+  let result = text
+  while (result.length > 1 && ctx.measureText(`${result}…`).width > maxWidth) {
+    result = result.slice(0, -1)
+  }
+  return `${result}…`
+}
+
+type StatsLayout = {
+  cols: number
+  itemW: number
+  rowHeights: number[]
+  height: number
+}
+
+/** 计算统计块高度（标题 + 多列换行网格） */
+const measureStatsBlock = (
+  ctx: CanvasRenderingContext2D,
+  stats: StatItem[],
+  contentWidth: number
+): StatsLayout => {
+  if (!stats.length) {
+    return { cols: 1, itemW: contentWidth, rowHeights: [], height: STAT_BLOCK_TOP + STAT_BLOCK_BOTTOM }
+  }
+  const cols = Math.min(STATS_MAX_COLS, stats.length)
+  const itemW = contentWidth / cols
+  const labelMaxW = Math.max(24, itemW - 10)
+  ctx.font = '12px sans-serif'
+
+  const rows = Math.ceil(stats.length / cols)
+  const rowHeights: number[] = []
+  let bodyHeight = 0
+  for (let r = 0; r < rows; r++) {
+    let maxLabelLines = 1
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c
+      if (idx >= stats.length) break
+      const lines = getWrappedLines(ctx, stats[idx]!.label || '', labelMaxW, 4)
+      maxLabelLines = Math.max(maxLabelLines, Math.max(1, lines.length))
+    }
+    const rowH = STAT_VALUE_HEIGHT + maxLabelLines * STAT_LABEL_LINE_HEIGHT + (r < rows - 1 ? STAT_ROW_GAP : 0)
+    rowHeights.push(rowH)
+    bodyHeight += rowH
+  }
+  return {
+    cols,
+    itemW,
+    rowHeights,
+    height: STAT_BLOCK_TOP + bodyHeight + STAT_BLOCK_BOTTOM,
+  }
+}
+
+/** 绘制统计网格（数值 + 居中换行标签） */
+const drawStatsGrid = (
+  ctx: CanvasRenderingContext2D,
+  stats: StatItem[],
+  layout: StatsLayout,
+  startX: number,
+  startY: number
+) => {
+  if (!stats.length) return
+  const { cols, itemW, rowHeights } = layout
+  const labelMaxW = Math.max(24, itemW - 10)
+  let y = startY
+  const rows = rowHeights.length
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c
+      if (idx >= stats.length) break
+      const stat = stats[idx]!
+      const x = startX + c * itemW + itemW / 2
+
+      ctx.textAlign = 'center'
+      ctx.fillStyle = COLORS.text
+      ctx.font = 'bold 28px serif'
+      ctx.fillText(String(stat.value), x, y + 28)
+
+      ctx.font = '12px sans-serif'
+      ctx.fillStyle = COLORS.textLight
+      const lines = getWrappedLines(ctx, stat.label || '', labelMaxW, 4)
+      lines.forEach((line, li) => {
+        ctx.fillText(line, x, y + STAT_VALUE_HEIGHT + 12 + li * STAT_LABEL_LINE_HEIGHT)
+      })
+    }
+    y += rowHeights[r]!
+  }
 }
 
 // 主绘制逻辑
@@ -189,13 +316,17 @@ const drawPoster = async () => {
     }
     totalHeight += 320 // Stats Grid (Years + Spending)
     
-    // Purchase Stats Height (包含 Total Wardrobe)
-    let purchaseStatsHeight = 150
-    // Check for either total_wardrobe_stats or total_purchase_stats
-    const totalStats = props.summaryData.total_purchase_stats || props.summaryData.total_wardrobe_stats
-    if (totalStats?.length) {
-        purchaseStatsHeight += 160 // Extra space for Total Wardrobe section
-    }
+    // Purchase Stats Height（按标签换行 / 多列网格动态计算）
+    const statsContentWidth = CANVAS_WIDTH - PADDING * 2 - 40
+    const yearStats = props.summaryData.purchase_stats || []
+    const totalStats = props.summaryData.total_purchase_stats || props.summaryData.total_wardrobe_stats || []
+    const yearStatsLayout = measureStatsBlock(ctx, yearStats, statsContentWidth)
+    const totalStatsLayout = totalStats.length
+      ? measureStatsBlock(ctx, totalStats, statsContentWidth)
+      : null
+    const purchaseStatsHeight =
+      yearStatsLayout.height +
+      (totalStatsLayout ? 1 + totalStatsLayout.height : 0) // 1px 分割线
     totalHeight += purchaseStatsHeight
     
     // 相册高度计算 (最复杂的部分 - 动态高度)
@@ -420,79 +551,69 @@ const drawPoster = async () => {
     ctx.fillText('总花费', rightCardX + 30, currentY + 40)
     
     ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 40px sans-serif'
-    const spendingText = props.summaryData.total_year_spending.toLocaleString('zh-CN')
-    ctx.fillText(`¥ ${spendingText}`, rightCardX + 10, currentY + 110)
+    let spendFontSize = 40
+    const spendingText = `¥ ${(props.summaryData.total_year_spending || 0).toLocaleString('zh-CN')}`
+    ctx.font = `bold ${spendFontSize}px sans-serif`
+    const spendMaxW = RIGHT_COL_WIDTH - 40
+    while (spendFontSize > 22 && ctx.measureText(spendingText).width > spendMaxW) {
+      spendFontSize -= 2
+      ctx.font = `bold ${spendFontSize}px sans-serif`
+    }
+    ctx.fillText(spendingText, rightCardX + 20, currentY + 110)
     ctx.restore()
 
     currentY += CARD_HEIGHT + 30
 
-    // 5. 购买统计 & 总入柜统计
+    // 5. 购买统计 & 总入柜统计（标签按列宽换行，超出按网格分行）
+    const statsCardY = currentY
     ctx.save()
-    roundRect(ctx, PADDING, currentY, CANVAS_WIDTH - PADDING * 2, purchaseStatsHeight, 30)
+    roundRect(ctx, PADDING, statsCardY, CANVAS_WIDTH - PADDING * 2, purchaseStatsHeight, 30)
     ctx.fillStyle = 'rgba(255, 255, 255, 0.8)'
     ctx.shadowColor = 'rgba(0, 0, 0, 0.05)'
     ctx.shadowBlur = 10
     ctx.shadowOffsetY = 4
     ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetY = 0
+    ctx.strokeStyle = COLORS.cardBorder
+    ctx.lineWidth = 1
     ctx.stroke()
+    ctx.restore()
 
-    // 年度入柜
+    // 本年入柜
     ctx.textAlign = 'left'
     ctx.fillStyle = COLORS.text
     ctx.font = 'bold 18px sans-serif'
-    ctx.fillText('📊 本年入柜', PADDING + 30, currentY + 38)
+    ctx.fillText('📊 本年入柜', PADDING + 30, statsCardY + 38)
+    drawStatsGrid(
+      ctx,
+      yearStats,
+      yearStatsLayout,
+      PADDING + 20,
+      statsCardY + STAT_BLOCK_TOP
+    )
 
-    if (props.summaryData.purchase_stats?.length) {
-        const statItemWidth = (CANVAS_WIDTH - PADDING * 2 - 40) / props.summaryData.purchase_stats.length
-        props.summaryData.purchase_stats.forEach((stat, index) => {
-          const x = PADDING + 20 + index * statItemWidth + statItemWidth / 2
-          const y = currentY + 70
-          
-          ctx.textAlign = 'center'
-          ctx.fillStyle = COLORS.text
-          ctx.font = 'bold 28px serif'
-          ctx.fillText(stat.value.toString(), x, y)
-          
-          ctx.font = '12px sans-serif'
-          ctx.fillStyle = COLORS.textLight
-          ctx.fillText(stat.label, x, y + 26)
-        })
+    let nextBlockY = statsCardY + yearStatsLayout.height
+    if (totalStatsLayout && totalStats.length) {
+      ctx.beginPath()
+      ctx.strokeStyle = '#e5e7eb'
+      ctx.moveTo(PADDING + 30, nextBlockY)
+      ctx.lineTo(CANVAS_WIDTH - PADDING - 30, nextBlockY)
+      ctx.stroke()
+
+      ctx.textAlign = 'left'
+      ctx.fillStyle = COLORS.text
+      ctx.font = 'bold 18px sans-serif'
+      ctx.fillText('👗 衣柜总览', PADDING + 30, nextBlockY + 38)
+      drawStatsGrid(
+        ctx,
+        totalStats,
+        totalStatsLayout,
+        PADDING + 20,
+        nextBlockY + STAT_BLOCK_TOP
+      )
     }
-
-    // 总入柜 (如果有)
-    const totalStats1 = props.summaryData.total_purchase_stats || props.summaryData.total_wardrobe_stats
-    if (totalStats1?.length) {
-        // 分割线
-        const dividerY = currentY + 110
-        ctx.beginPath()
-        ctx.strokeStyle = '#e5e7eb'
-        ctx.moveTo(PADDING + 30, dividerY)
-        ctx.lineTo(CANVAS_WIDTH - PADDING - 30, dividerY)
-        ctx.stroke()
-        
-        ctx.textAlign = 'left'
-        ctx.fillStyle = COLORS.text
-        ctx.font = 'bold 18px sans-serif'
-        ctx.fillText('👗 衣柜总览', PADDING + 30, dividerY + 40)
-        
-        const statItemWidth = (CANVAS_WIDTH - PADDING * 2 - 40) / totalStats1.length
-        totalStats1.forEach((stat, index) => {
-          const x = PADDING + 20 + index * statItemWidth + statItemWidth / 2
-          const y = dividerY + 75
-          
-          ctx.textAlign = 'center'
-          ctx.fillStyle = COLORS.text
-          ctx.font = 'bold 28px serif'
-          ctx.fillText(stat.value.toString(), x, y)
-          
-          ctx.font = '12px sans-serif'
-          ctx.fillStyle = COLORS.textLight
-          ctx.fillText(stat.label, x, y + 26)
-        })
-    }
-
-    ctx.restore()
 
     currentY += purchaseStatsHeight + 40
 
@@ -578,11 +699,15 @@ const drawPoster = async () => {
                 }
                 ctx.restore()
                 
-                // Draw Title
+                // Draw Title（过长截断，避免挤出卡片）
                 ctx.fillStyle = COLORS.text
                 ctx.font = 'bold 16px sans-serif'
                 ctx.textAlign = 'left'
-                const title = album.ablumn?.album_title || '未命名'
+                const title = truncateToWidth(
+                  ctx,
+                  album.ablumn?.album_title || '未命名',
+                  itemW - 20
+                )
                 ctx.fillText(title, x + 10, y + imgHeight + 25)
                 
                 // Draw Note
@@ -830,18 +955,115 @@ const drawPoster = async () => {
   }
 }
 
-const downloadPoster = () => {
-  if (!canvasRef.value) return
+const canvasToJpegBlob = (canvas: HTMLCanvasElement): Promise<Blob> => {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob)
+        else reject(new Error('toBlob 失败'))
+      },
+      'image/jpeg',
+      0.92
+    )
+  })
+}
+
+const resolveOssUrl = (fileUrl: string): string => {
+  const rel = fileUrl.trim()
+  if (!rel) return ''
+  if (/^https?:\/\//i.test(rel)) return rel
+  return `${BASE_IMG}${rel.replace(/^\//, '')}`
+}
+
+const triggerBrowserDownload = (blob: Blob, filename: string) => {
+  const objectUrl = URL.createObjectURL(blob)
   try {
-    const dataURL = canvasRef.value.toDataURL('image/jpeg', 0.92)
     const link = document.createElement('a')
-    link.download = `Lo研社_年度总结_${props.currentYear}.jpg`
-    link.href = dataURL
+    link.download = filename
+    link.href = objectUrl
+    link.style.display = 'none'
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+const isMobileIOSBrowser = () => {
+  if (typeof navigator === 'undefined') return false
+  return /iPad|iPhone|iPod/i.test(navigator.userAgent) && !isHtml5PlusWebView()
+}
+
+const downloadPoster = async () => {
+  if (!canvasRef.value || generating.value || saving.value || !drawComplete.value) return
+  saving.value = true
+  const filename = `Lo研社_年度总结_${props.currentYear}.jpg`
+  try {
+    const blob = await canvasToJpegBlob(canvasRef.value)
+
+    // uni / iOS / Android 壳：上传到本站 CDN 后走相册保存（仅 *.lolitalibrary.com https）
+    if (isAppWebView.value) {
+      const file = new File([blob], filename, { type: 'image/jpeg' })
+      const res = await uploadTempFileToOSS(file)
+      const url = resolveOssUrl(res?.file_url || '')
+      if (!url) throw new Error('上传失败，未返回图片地址')
+      const result = await saveImageFromUrl(url, {
+        docFilename: `_doc/yearly_summary_${Date.now()}.jpg`,
+        filename,
+      })
+      if (result === 'album') {
+        toast.add({ title: '已保存到相册', color: 'green', icon: 'i-heroicons-check-circle' })
+        return
+      }
+      if (result === 'opened') {
+        toast.add({
+          title: '已打开预览，请长按图片保存',
+          color: 'blue',
+          icon: 'i-heroicons-information-circle',
+        })
+        return
+      }
+      toast.add({ title: '图片已开始下载', color: 'green', icon: 'i-heroicons-check-circle' })
+      return
+    }
+
+    // 普通浏览器：Blob 下载；iOS Safari 不支持 a.download 时新开预览页长按保存
+    try {
+      triggerBrowserDownload(blob, filename)
+      if (isMobileIOSBrowser()) {
+        const previewUrl = URL.createObjectURL(blob)
+        window.open(previewUrl, '_blank', 'noopener,noreferrer')
+        window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000)
+        toast.add({
+          title: '已打开预览，请长按图片保存',
+          color: 'blue',
+          icon: 'i-heroicons-information-circle',
+        })
+      } else {
+        toast.add({ title: '图片已开始下载', color: 'green', icon: 'i-heroicons-check-circle' })
+      }
+    } catch (e) {
+      console.error(e)
+      const previewUrl = URL.createObjectURL(blob)
+      window.open(previewUrl, '_blank', 'noopener,noreferrer')
+      toast.add({
+        title: '已打开预览，请长按或右键保存',
+        color: 'amber',
+        icon: 'i-heroicons-exclamation-triangle',
+      })
+    }
   } catch (error) {
     console.error('Download failed:', error)
+    toast.add({
+      title: isAppWebView.value
+        ? '保存失败，请检查网络与相册权限'
+        : '保存失败，请稍后重试',
+      color: 'red',
+      icon: 'i-heroicons-x-circle',
+    })
+  } finally {
+    saving.value = false
   }
 }
 

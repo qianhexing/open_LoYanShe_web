@@ -3,9 +3,8 @@ import type { Wardrobe } from '@/types/api'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import { insertClothesMultiple } from '@/api/wardrobe'
 import type { ClothesBatchInsertItem } from '@/api/wardrobe'
-import { uploadImage } from '@/api'
 import { BASE_IMG } from '@/utils/ipConfig'
-import { uploadPairedLiveToOSS } from '@/utils/ossUpload'
+import { uploadFileToOSS, uploadPairedLiveToOSS } from '@/utils/ossUpload'
 import { normalizeRawImgPath } from '@/utils/communityLiveMedia'
 
 const emit = defineEmits<{
@@ -79,7 +78,7 @@ const fetchUpload = async (file: {
     return normalizeRawImgPath(file.videoUrl)
   }
   if (file.file) {
-    const res = await uploadImage(file.file)
+    const res = await uploadFileToOSS(file.file)
     return res.file_url
   }
   if (file.url) {

@@ -228,7 +228,7 @@ async function convertRasterToJpeg(file: File, quality: number): Promise<File> {
 
 export interface EnsureAllowedImageOptions {
   quality?: number
-  /** 调用方已确认这是图片（如 /qhxUpload），即使没有图片 MIME / 后缀也尝试转换 */
+  /** 调用方已确认这是图片（上传前闸门），即使没有图片 MIME / 后缀也尝试转换 */
   assumeImage?: boolean
 }
 

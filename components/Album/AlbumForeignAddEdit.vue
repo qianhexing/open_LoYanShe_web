@@ -507,7 +507,7 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
 import { insertAlbumForeign, getAlbumDetail, updateAlbumForeign } from '@/api/album'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { useToast } from '#imports'
 import { parseRichText } from '@/utils/public'
@@ -835,7 +835,7 @@ const fetchUpload = async (file: { file?: File; url: string }): Promise<string> 
   try {
     let url: string
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       url = res.file_url
     } else {
       url = file.url.replace(BASE_IMG, '')

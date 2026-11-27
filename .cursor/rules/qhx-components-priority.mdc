@@ -31,7 +31,7 @@ import type QhxSelect from '@/components/Qhx/Select.vue'
 | 弹窗 / 对话框 | `Modal` |
 | 抽屉 | `Drawer`、`BottomDrawer` |
 | 选择器 | `Select`、`OptionsChoose`、`ScrollPicker`、`DatePicker`、`DateTimePicker`、`HorizontalDatePicker`、`ColorPicker`、`ImageCanvasColorPicker` |
-| 图片 | `ImagePicker`、`PreviewImage`、`ImageLightbox` |
+| 图片 | `ImagePicker`、`PreviewImage`、`ImageLightbox`、`ImageCanvasColorPicker`、`ImageRegionSelect`（识图区域） |
 | 编辑器 | `RichTextEditor`、`ChatTextarea`、`AiChatRichComposer` |
 | 列表 / 布局 | `WaterList`、`SortableList`、`Carousel`、`TabPanel`、`Tabs`、`Pagination` |
 | 反馈 / 引导 | `Loading`、`StepGuide`、`Popover`、Toast（`showToast` / `useQhxToast`，直出 DOM，不走 Nuxt UI） |
@@ -43,10 +43,11 @@ import type QhxSelect from '@/components/Qhx/Select.vue'
 
 ## 禁止
 
+- **禁止新增 Nuxt UI（`UButton` / `UInput` / `UModal` 等）**，详见 `no-nuxt-ui` 规则
 - 不经查找就直接用 Element Plus、Naive UI 等替代 Qhx 已有能力
 - 重复造轮子（如再写一套 Modal、图片选择器、日期选择器）
 - 在业务组件里复制 Qhx 逻辑，应直接引用 Qhx
 
 ## 例外
 
-仅当 Qhx 确实无对应组件，或 Qhx 组件明确无法满足需求（并说明原因）时，才可选用其他方案。
+仅当 Qhx 确实无对应组件，或 Qhx 组件明确无法满足需求（并说明原因）时，才可选用**非 Nuxt UI** 的其他方案（原生 HTML / 轻量手写）。

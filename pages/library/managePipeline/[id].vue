@@ -149,7 +149,7 @@ const onSuccess = async () => {
         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">点击下方按钮添加第一条记录</p>
         <button
           type="button"
-          class="manage-page__add-btn mt-6 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium text-white shadow-lg shadow-pink-500/25"
+          class="manage-page__add-btn mt-6 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium text-white shadow-lg shadow-qhx-primary/25"
           @click="openAdd($event)"
         >
           <UIcon name="i-heroicons-plus" class="h-4 w-4" />
@@ -222,7 +222,7 @@ const onSuccess = async () => {
       <div class="mx-auto max-w-6xl">
         <button
           type="button"
-          class="manage-page__add-btn flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-semibold text-white shadow-lg shadow-pink-500/30 transition active:scale-[0.99]"
+          class="manage-page__add-btn flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-semibold text-white shadow-lg shadow-qhx-primary/30 transition active:scale-[0.99]"
           @click="openAdd($event)"
         >
           <UIcon name="i-heroicons-plus-circle" class="h-5 w-5" />
@@ -270,10 +270,10 @@ const onSuccess = async () => {
 
 <style scoped>
 .manage-page__add-btn {
-  background: linear-gradient(135deg, #ff9eb5 0%, #a855f7 100%);
+  background: var(--primary-color, #FF9EB5);
 }
 
 .manage-page__add-btn:hover {
-  filter: brightness(1.05);
+  background: var(--primaryHover-color, #FFB3C6);
 }
 </style>

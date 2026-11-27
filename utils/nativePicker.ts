@@ -169,6 +169,8 @@ function hasPickerBridge(): boolean {
  * 若仅凭有桥就异步等回包，超时后再 input.click() 会丢掉用户手势，系统相册也弹不出。
  * 故未声明能力时直接 false，由 ImagePicker 同步走 input。
  *
+ * 安卓暂未接好原生选图：一律走网页 `<input type=file>`，避免误走桥后手势丢失。
+ *
  * 新版声明方式（任一即可）：
  * - 下行 `{ type: 'setCapabilities', params: { nativePicker: true } }`
  * - 下行 `{ type: 'nativePickerReady' }`
@@ -178,9 +180,11 @@ function hasPickerBridge(): boolean {
 export function canUseNativePicker(): boolean {
   if (!import.meta.client) return false
   if (isNativePickerMarkedUnsupported()) return false
+  // TODO: 安卓原生选图就绪后再放开
+  if (isAndroidWebview()) return false
   if (!hasNativePickerCapability()) return false
   if (hasPickerBridge()) return true
-  return isIosWebview() || isAndroidWebview()
+  return isIosWebview()
 }
 
 export function onNativePickerOpened(msg: NativePickerResultMessage | null): boolean {

@@ -1,9 +1,12 @@
 <!-- 通用模态框 -->
 <template>
+  <!-- 关闭时不要挂空 Teleport：首屏多弹窗 + Safari leave 易报 t.parentNode 空引用（同 Popover） -->
   <ClientOnly>
-    <Teleport to="body">
+    <Teleport v-if="teleportActive" to="body">
+      <!-- appear：关闭后 Teleport 会卸掉，再次打开是整棵挂载；无 appear 时不会走 before-enter，modalStyle 会残留 leave 的 opacity:0，只剩蒙版 -->
       <Transition
         name="modal-fade"
+        appear
         @before-enter="setPosition"
         @enter="onEnter"
         @leave="onLeave"
@@ -11,16 +14,21 @@
       >
         <div
           v-if="modelValue"
-          ref="modalContainer"
           class="modal-container fixed inset-0 flex items-center justify-center"
           :style="containerStyle"
           tabindex="0"
           @keydown.esc="close"
         >
-          <!-- Backdrop -->
+          <!--
+            仅在遮罩拦滚动（对齐 QhxDrawer / 安卓 OutlinkWebView 不抢子滚动手势）。
+            勿在整层 container 上挂非 passive touchmove：安卓 WebView（部分机型 + hardware layer）
+            会把弹窗内 overflow 滚动一并冻住。
+          -->
           <div
             class="absolute inset-0 bg-black/10 transition-opacity duration-300"
             @click="onBackdropClick"
+            @touchmove.prevent
+            @wheel.prevent
           ></div>
 
           <!-- Modal -->
@@ -40,15 +48,14 @@
 <script lang="ts">
 let modalOpenCount = 0
 let originalBodyOverflow = ''
-let originalHtmlOverflow = ''
 
 export function lockModalBodyScroll() {
   if (typeof document === 'undefined') return
   if (modalOpenCount === 0) {
     originalBodyOverflow = document.body.style.overflow
-    originalHtmlOverflow = document.documentElement.style.overflow
+    // 只锁 body，不锁 html：安卓 WebView 给 documentElement 设 overflow:hidden
+    // 易导致内部 overflow-y-auto（衣柜列表 / 弹窗表单）划不动，且部分机型关弹窗后仍残留。
     document.body.style.overflow = 'hidden'
-    document.documentElement.style.overflow = 'hidden'
   }
   modalOpenCount += 1
 }
@@ -58,7 +65,10 @@ export function unlockModalBodyScroll() {
   modalOpenCount = Math.max(0, modalOpenCount - 1)
   if (modalOpenCount > 0) return
   document.body.style.overflow = originalBodyOverflow
-  document.documentElement.style.overflow = originalHtmlOverflow
+  // 兜底清掉历史逻辑或其它组件写在 html 上的 overflow:hidden
+  if (document.documentElement.style.overflow === 'hidden') {
+    document.documentElement.style.overflow = ''
+  }
 }
 </script>
 
@@ -91,7 +101,6 @@ const props = withDefaults(
 const emit = defineEmits(['update:modelValue', 'close', 'after-leave'])
 
 const modalBox = ref<HTMLElement | null>(null)
-const modalContainer = ref<HTMLElement | null>(null)
 const modalStyle = ref<Record<string, string>>({})
 const zIndex = computed(() => props.zIndex)
 const bottomInsetPx = computed(() => {
@@ -106,6 +115,19 @@ const containerStyle = computed(() => {
   return style
 })
 const didLockScroll = shallowRef(false)
+/** leave 动画期间仍需挂着 Teleport，结束后再卸 */
+const teleportActive = shallowRef(Boolean(props.modelValue))
+
+watch(
+  () => props.modelValue,
+  (isOpen) => {
+    if (isOpen) {
+      // 先清 leave 残留样式，避免 Teleport 重挂时内容仍是透明的
+      modalStyle.value = {}
+      teleportActive.value = true
+    }
+  },
+)
 
 const disableBodyScroll = () => {
   if (!isClient || didLockScroll.value) return
@@ -119,56 +141,13 @@ const enableBodyScroll = () => {
   didLockScroll.value = false
 }
 
-// 检查事件目标是否在模态框内容区域内
-const isInsideModalBox = (target: EventTarget | null): boolean => {
-  if (!target || !modalBox.value) return false
-  const element = target as HTMLElement
-  return modalBox.value.contains(element)
-}
-
-// 阻止滚轮事件（仅在背景区域）
-const preventWheel = (e: WheelEvent) => {
-  // 如果事件发生在模态框内容区域内，允许滚动
-  if (isInsideModalBox(e.target)) {
-    return
-  }
-  e.preventDefault()
-  e.stopPropagation()
-}
-
-// 阻止触摸移动事件（仅在背景区域）
-const preventTouchMove = (e: TouchEvent) => {
-  // 如果事件发生在模态框内容区域内，允许滚动
-  if (isInsideModalBox(e.target)) {
-    return
-  }
-  e.preventDefault()
-  e.stopPropagation()
-}
-
 // 监听 modelValue 变化，控制页面滚动
 watch(
   () => props.modelValue,
   (isOpen) => {
     if (!isClient) return
-    
-    if (isOpen) {
-      disableBodyScroll()
-      // 在模态框容器上添加事件监听器
-      nextTick(() => {
-        if (modalContainer.value) {
-          modalContainer.value.addEventListener('wheel', preventWheel, { passive: false })
-          modalContainer.value.addEventListener('touchmove', preventTouchMove, { passive: false })
-        }
-      })
-    } else {
-      enableBodyScroll()
-      // 移除事件监听器
-      if (modalContainer.value) {
-        modalContainer.value.removeEventListener('wheel', preventWheel)
-        modalContainer.value.removeEventListener('touchmove', preventTouchMove)
-      }
-    }
+    if (isOpen) disableBodyScroll()
+    else enableBodyScroll()
   },
   { immediate: true }
 )
@@ -176,10 +155,6 @@ watch(
 // 组件卸载时恢复滚动
 onUnmounted(() => {
   enableBodyScroll()
-  if (modalContainer.value) {
-    modalContainer.value.removeEventListener('wheel', preventWheel)
-    modalContainer.value.removeEventListener('touchmove', preventTouchMove)
-  }
 })
 
 // 关闭方法
@@ -263,6 +238,8 @@ const onLeave = async (el: Element | null, done: () => void) => {
 }
 
 const onAfterLeave = () => {
+  modalStyle.value = {}
+  if (!props.modelValue) teleportActive.value = false
   emit('after-leave')
 }
 </script>

@@ -1090,7 +1090,6 @@ import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import type QhxSelect from '@/components/Qhx/Select.vue'
 import QhxModal from '@/components/Qhx/Modal.vue'
 import { getShopOptiosns, getShopDetail, getShopByShopkeeper } from '@/api/shop'
-import { uploadImageUrl } from '@/api'
 import {
   analyzeLibraryTags,
   type LibraryAnalyzeTagsData,

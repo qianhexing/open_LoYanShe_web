@@ -36,15 +36,20 @@ const dialSize = ref(340)
 const isDragging = ref(false)
 const dragFraction = ref(0)
 
-const DRAG_THRESHOLD = 0.18
+/** 仅过滤误触微移；过半弧距即吸附邻居，不再用高阈值回弹 */
+const DRAG_DEADZONE = 0.06
+/** 超过此比例直接认定跨项（略低于 0.5，减少「停在中间却弹回」） */
+const SNAP_COMMIT = 0.32
+/** 甩动速度（步/秒）超过则按方向切项 */
+const FLING_VELOCITY = 1.15
 const RUBBER_BAND = 0.28
 
 /** 圆半径 — 大圆只露出顶部弧段 */
 const CIRCLE_R_RATIO = 0.54
-/** 圆心落在舞台下方的间距系数 */
-const CIRCLE_CY_GAP = 0.68
-/** 舞台基础高度比例（介于紧凑与全展之间） */
-const STAGE_BASE_RATIO = 0.27
+/** 选中卡上方留给指针的空隙（含三角指示） */
+const POINTER_CLEAR = 22
+/** 底部页码与弧线下沿留白 */
+const BOTTOM_PAD = 14
 
 /** 卡片 宽3:高4 */
 const CARD_W = 54
@@ -64,20 +69,42 @@ function clampIndex(i: number): number {
 }
 
 const currentIndex = computed(() => clampIndex(props.modelValue ?? 0))
+
+/** 拖动中按虚拟位置取最近项，用于实时浅高亮与页码 */
+const previewIndex = computed(() => {
+  if (!isDragging.value) return currentIndex.value
+  return clampIndex(Math.round(currentIndex.value + dragFraction.value))
+})
+
 const activeSlide = computed(() => props.slides[currentIndex.value] ?? null)
 
-function circleMetrics() {
+/**
+ * 舞台高度贴合可见弧段：上沿卡顶+指针，下沿顾及两侧卡与页码，
+ * 避免矩形占位远高于半圆视觉。
+ */
+const stageLayout = computed(() => {
   const r = dialSize.value * CIRCLE_R_RATIO
-  const cx = dialSize.value / 2
-  const cy = stageHeight.value + r * CIRCLE_CY_GAP
+  const half = cardHalfHeight()
+  const aboveArc = half + POINTER_CLEAR
+  const sideAngle = Math.max(props.angleStep * 2, 18)
+  const sideDrop = r * (1 - Math.sin(((90 - sideAngle) * Math.PI) / 180))
+  const belowArc = half * 0.92 + sideDrop + BOTTOM_PAD
+  const height = Math.ceil(aboveArc + belowArc)
+  return {
+    r,
+    cx: dialSize.value / 2,
+    /** 弧顶落在选中卡中心，紧贴舞台上沿 */
+    cy: aboveArc + r,
+    height
+  }
+})
+
+function circleMetrics() {
+  const { r, cx, cy } = stageLayout.value
   return { r, cx, cy }
 }
 
-/** 适中高度：保证选中卡片完整，两侧略露即可 */
-const stageHeight = computed(() => {
-  const half = cardHalfHeight()
-  return Math.ceil(dialSize.value * STAGE_BASE_RATIO + half * 1.55 + 14)
-})
+const stageHeight = computed(() => stageLayout.value.height)
 
 function pointOnCircle(angleDeg: number) {
   const { r, cx, cy } = circleMetrics()
@@ -102,6 +129,10 @@ function applyRubberBand(rawDelta: number): number {
 }
 
 let dragStartX = 0
+let lastMoveX = 0
+let lastMoveTime = 0
+let velocitySteps = 0
+let didDrag = false
 let resizeObserver: ResizeObserver | null = null
 
 function refreshSize() {
@@ -115,12 +146,41 @@ function refreshSize() {
 function getPxPerStep(): number {
   const { r } = circleMetrics()
   const stepRad = (props.angleStep * Math.PI) / 180
-  return r * Math.sin(stepRad)
+  /** 弦长比 sin(step) 更贴近手指拖过一格的真实弧距 */
+  return Math.max(r * 2 * Math.sin(stepRad / 2), 1)
+}
+
+function resolveSnapIndex(): number {
+  const base = currentIndex.value
+  const frac = dragFraction.value
+  const absFrac = Math.abs(frac)
+
+  if (absFrac < DRAG_DEADZONE && Math.abs(velocitySteps) < FLING_VELOCITY) {
+    return base
+  }
+
+  /** 甩动：即使位移未过半也跟手势方向切一格 */
+  if (Math.abs(velocitySteps) >= FLING_VELOCITY) {
+    const dir = velocitySteps > 0 ? 1 : -1
+    if (absFrac < SNAP_COMMIT) {
+      return clampIndex(base + dir)
+    }
+  }
+
+  if (absFrac >= SNAP_COMMIT) {
+    return clampIndex(base + Math.sign(frac) * Math.max(1, Math.round(absFrac)))
+  }
+
+  return clampIndex(Math.round(base + frac))
 }
 
 function onDragStart(clientX: number) {
   if (slideCount.value <= 1) return
   dragStartX = clientX
+  lastMoveX = clientX
+  lastMoveTime = performance.now()
+  velocitySteps = 0
+  didDrag = false
   isDragging.value = true
   dragFraction.value = 0
   refreshSize()
@@ -128,24 +188,34 @@ function onDragStart(clientX: number) {
 
 function onDragMove(clientX: number) {
   if (!isDragging.value || slideCount.value <= 1) return
+  const now = performance.now()
+  const dt = Math.max(now - lastMoveTime, 1)
+  const pxPerStep = getPxPerStep()
+  const instantVel = -(clientX - lastMoveX) / pxPerStep / (dt / 1000)
+  velocitySteps = velocitySteps * 0.65 + instantVel * 0.35
+  lastMoveX = clientX
+  lastMoveTime = now
+
   const rawDelta = clientX - dragStartX
+  if (Math.abs(rawDelta) > 4) didDrag = true
   const adjusted = applyRubberBand(rawDelta)
-  dragFraction.value = -adjusted / getPxPerStep()
+  dragFraction.value = -adjusted / pxPerStep
 }
 
 function onDragEnd() {
   if (!isDragging.value) return
+  const next = resolveSnapIndex()
   isDragging.value = false
-
-  const virtualIndex = currentIndex.value + dragFraction.value
-  let next = Math.round(virtualIndex)
-  if (Math.abs(dragFraction.value) < DRAG_THRESHOLD) {
-    next = currentIndex.value
-  }
-  next = clampIndex(next)
   dragFraction.value = 0
+  velocitySteps = 0
   if (next !== currentIndex.value) {
     setIndex(next)
+  }
+  /** 避免 touchend 后合成 click 误切；下一帧再清会太早 */
+  if (didDrag) {
+    window.setTimeout(() => {
+      didDrag = false
+    }, 80)
   }
 }
 
@@ -187,7 +257,8 @@ function getItemStyle(index: number) {
   const angleDeg = 90 - offset * props.angleStep
   const { x, y } = pointOnCircle(angleDeg)
   const dist = Math.abs(offset)
-  const scale = Math.max(0.76, 1.1 - dist * 0.13)
+  const isPreview = isDragging.value && index === previewIndex.value
+  const scale = Math.max(0.76, 1.1 - dist * 0.13) * (isPreview ? 1.04 : 1)
   const opacity = Math.max(0.5, 1 - dist * 0.15)
   /** 沿圆弧径向旋转，使卡片贴合轨道 */
   const rotate = 90 - angleDeg
@@ -197,18 +268,33 @@ function getItemStyle(index: number) {
     top: `${y}px`,
     transform: `translate(-50%, -50%) rotate(${rotate}deg) scale(${scale})`,
     opacity: String(opacity),
-    zIndex: String(Math.round(120 - dist * 12)),
+    zIndex: String(Math.round((isPreview ? 140 : 120) - dist * 12)),
     transition: isDragging.value
       ? 'none'
-      : 'left 0.32s cubic-bezier(0.34,1.2,0.64,1), top 0.32s cubic-bezier(0.34,1.2,0.64,1), transform 0.32s cubic-bezier(0.34,1.2,0.64,1), opacity 0.28s ease'
+      : 'left 0.32s cubic-bezier(0.34,1.2,0.64,1), top 0.32s cubic-bezier(0.34,1.2,0.64,1), transform 0.32s cubic-bezier(0.34,1.2,0.64,1), opacity 0.28s ease, box-shadow 0.2s ease'
   }
 }
 
 function handleItemClick(index: number) {
-  if (isDragging.value) return
+  if (isDragging.value || didDrag) return
   if (index !== currentIndex.value) {
     setIndex(index)
   }
+}
+
+function itemToneClass(index: number) {
+  if (index === currentIndex.value && !isDragging.value) {
+    return 'album-dial-item--active'
+  }
+  if (isDragging.value && index === previewIndex.value) {
+    return index === currentIndex.value
+      ? 'album-dial-item--active album-dial-item--preview'
+      : 'album-dial-item--preview'
+  }
+  if (isDragging.value && index === currentIndex.value && index !== previewIndex.value) {
+    return 'album-dial-item--dim'
+  }
+  return 'album-dial-item--idle'
 }
 
 const pointerStyle = computed(() => {
@@ -316,9 +402,8 @@ onUnmounted(() => {
         class="album-dial-pointer pointer-events-none absolute z-[130]"
         :style="{ left: pointerStyle.left, top: pointerStyle.top, transform: 'translate(-50%, calc(-100% - 3px))' }"
       >
-        <div class="flex flex-col items-center gap-0.5">
-          <div class="h-0 w-0 border-x-[6px] border-x-transparent border-t-[8px] border-t-qhx-primary drop-shadow-sm" />
-          <div class="h-2.5 w-px rounded-full bg-gradient-to-b from-qhx-primary/70 to-transparent" />
+        <div class="flex flex-col items-center">
+          <div class="h-0 w-0 border-x-[5px] border-x-transparent border-t-[7px] border-t-qhx-primary drop-shadow-sm" />
         </div>
       </div>
 
@@ -337,7 +422,7 @@ onUnmounted(() => {
         :key="slide.id"
         type="button"
         class="album-dial-item absolute overflow-hidden"
-        :class="index === currentIndex ? 'album-dial-item--active' : 'album-dial-item--idle'"
+        :class="itemToneClass(index)"
         :style="getItemStyle(index)"
         @click="handleItemClick(index)"
       >
@@ -357,7 +442,7 @@ onUnmounted(() => {
       </button>
 
       <p class="pointer-events-none absolute inset-x-0 bottom-0 text-center text-[10px] tracking-wide text-gray-400/90">
-        {{ currentIndex + 1 }} / {{ slideCount }}
+        {{ previewIndex + 1 }} / {{ slideCount }}
       </p>
     </div>
   </div>
@@ -382,10 +467,29 @@ onUnmounted(() => {
     0 0 0 1.5px rgba(255, 255, 255, 0.95);
 }
 
+.album-dial-item--dim {
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    0 0 0 1.5px rgba(113, 48, 174, 0.22);
+  opacity: 0.88;
+}
+
+.album-dial-item--preview {
+  box-shadow:
+    0 3px 12px rgba(113, 48, 174, 0.18),
+    0 0 0 2px rgba(113, 48, 174, 0.45);
+}
+
 .album-dial-item--active {
   box-shadow:
     0 4px 16px rgba(113, 48, 174, 0.26),
     0 2px 6px rgba(0, 0, 0, 0.1),
+    0 0 0 2px #7130ae;
+}
+
+.album-dial-item--active.album-dial-item--preview {
+  box-shadow:
+    0 4px 16px rgba(113, 48, 174, 0.3),
     0 0 0 2px #7130ae;
 }
 

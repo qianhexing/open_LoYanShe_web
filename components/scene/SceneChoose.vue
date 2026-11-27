@@ -1,7 +1,16 @@
 <!-- 选择场景组件 -->
 <template>
-  <QhxModal v-model="show" :trigger-position="clickPosition" @close="handleClose">
-    <div class="w-[95vw] max-w-md max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50">
+  <QhxModal
+    v-model="show"
+    :trigger-position="clickPosition"
+    :bottom-inset="tabBarInsetPx"
+    @close="handleClose"
+    @after-leave="onModalAfterLeave"
+  >
+    <div
+      class="w-[95vw] max-w-md max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50"
+      :style="modalPanelStyle"
+    >
       <!-- 头部 -->
       <div class="flex items-center justify-between px-4 py-3 md:px-5 md:py-4 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-pink-50/90 to-purple-50/80 dark:from-gray-800 dark:to-gray-800 flex-shrink-0">
         <div>
@@ -126,6 +135,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { getSenceList } from '@/api/scene'
 import type { Scene } from '~/types/api'
 import { useUserStore } from '@/stores/user'
+import { useConfigStore } from '@/stores/config'
 import { BASE_IMG } from '@/utils/ipConfig'
 
 const props = defineProps({
@@ -137,6 +147,17 @@ const emit = defineEmits<{
 }>()
 
 const userStore = useUserStore()
+const configStore = useConfigStore()
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { maxHeight: `calc(90dvh - ${tabBarInsetPx.value}px)` }
+    : undefined,
+)
 const show = ref(false)
 const keywords = ref('')
 const page = ref(1)
@@ -158,9 +179,24 @@ function isSelected(senceId: number) {
   return choose_list.value.some((i) => i.sence_id === senceId)
 }
 
+let initAfterLeaveTimer: ReturnType<typeof setTimeout> | null = null
+
 const closeModel = () => {
   show.value = false
-  init()
+  // 勿在 leave 动画期间清空插槽 DOM，否则 Safari 易报 parentNode 空引用
+  if (initAfterLeaveTimer) clearTimeout(initAfterLeaveTimer)
+  initAfterLeaveTimer = setTimeout(() => {
+    initAfterLeaveTimer = null
+    if (!show.value) init()
+  }, 280)
+}
+
+const onModalAfterLeave = () => {
+  if (initAfterLeaveTimer) {
+    clearTimeout(initAfterLeaveTimer)
+    initAfterLeaveTimer = null
+  }
+  if (!show.value) init()
 }
 
 const handleClose = () => {

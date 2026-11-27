@@ -121,7 +121,7 @@ export interface Compilations {
   create_date?: string // ISO 格式时间戳
   good_number?: number
   brows_times?: number
-  /** 0 图鉴合集 · 1 公开搭配合集 · 3 搭配夹（私密） */
+  /** 0 图鉴合集 · 1 公开搭配合集 · 2 手账本（私密） · 3 搭配夹（私密） */
   pk_type?: number
   is_enable?: number
   is_open?: number // 是否开放编辑
@@ -130,6 +130,8 @@ export interface Compilations {
   sort?: number
   /** 搭配夹选项：是否已收录某搭配 */
   is_in?: number
+  /** 自定义主题（手账本轮播等；结构与衣柜/社区一致） */
+  custom_style?: Record<string, unknown> | null
 }
 
 
@@ -636,7 +638,8 @@ export interface ContentI18nFields {
   i18n_lang?: string | null
   /**
    * 当前展示语种（帖子/评论统一）。
-   * 有译文= i18n_lang，无译文= content_lang。前端只据此判断是否显示「翻译」。
+   * 有译文= i18n_lang，无译文= content_lang。
+   * 与 UI 语种不同 →「翻译」；与 content_lang 不同（或 has_i18n）→「原文」。
    */
   display_lang?: string | null
 }
@@ -727,6 +730,10 @@ export interface User {
   user_name?: string
   /** 曾用名，多个用英文逗号分隔；无则为 null/空 */
   former_name?: string | null
+  /** 当前手机号（接口返回已脱敏） */
+  user_phone?: string | null
+  /** 曾用手机号，多个用英文逗号分隔（接口返回已脱敏）；无则为 null/空 */
+  former_phone?: string | null
   avatar?: Avatar
   permission_list?: string[]
   email?: string
@@ -888,6 +895,10 @@ export interface TemplateInterface {
   pk_type: number
   is_free: number
   user_id: number
+  /** 0 公开 / 1 私有 */
+  is_private?: number
+  /** 0 正常 / 1 已删除 */
+  is_enable?: number
   main_style: string
   json_url: string
   json_data: SceneJSON
@@ -1000,6 +1011,13 @@ export interface UpdateAlbumParams {
   delete_child_ids?: number[]
 }
 
+/** 成就簿分值档名称配置（存于 json_data.score_labels） */
+export interface AlbumScoreLabel {
+  min: number
+  max: number
+  name: string
+}
+
 /** 相册 */
 export interface Album {
   album_id: number
@@ -1014,7 +1032,10 @@ export interface Album {
   /** 列表来源：system | owned | subscribed | public */
   source_type?: AlbumSourceType
   is_subscribed?: boolean
+  /** 主人已软删；已订阅用户仍可见 */
+  is_delisted?: boolean
   user_id?: number
+  is_enable?: number
   /** 子目标总数 */
   count?: number
   /** 已打卡数 */
@@ -1025,6 +1046,19 @@ export interface Album {
   points_num?: number
   conditions?: { logic: string; rules: unknown[] }
   album_foreign?: AblumForeign
+  /** 评分总分（各用户分数之和） */
+  score?: number
+  /** 评分人数 */
+  score_number?: number
+  /** 是否允许评分：0 否 / 1 是（官方设置） */
+  allow_score?: number
+  /** 扩展配置，如 score_labels */
+  json_data?: {
+    score_labels?: AlbumScoreLabel[]
+    [key: string]: unknown
+  } | null
+  /** 当前用户是否已评分 */
+  is_score?: number | boolean | { score_id: number; score: number }
 }
 
 export interface DisplayCabinet {
@@ -1154,12 +1188,34 @@ export interface PlanList {
   parent_plan?: ParentPlanSummary
 }
 
+/**
+ * 手账本 UI 模型：自定义本对应合集 pk_type=2（comp_id → book_id）
+ * 默认「手账列表」book_id=0 由前端合成，不入库
+ */
+export interface JournalBook {
+  book_id: number
+  book_name: string
+  /** 相对路径封面；空则用纸质纹理 */
+  book_cover: string
+  /** 描述/副标题，可空 */
+  book_desc?: string
+  /** 自定义主题（轮播页）；结构与衣柜/社区 custom_style 一致 */
+  custom_style?: Record<string, unknown> | null
+  /** 系统「手账列表」不可删 */
+  is_default?: boolean
+  create_time?: string
+  user_id?: number
+  sort?: number
+}
+
 /** 手账 */
 export interface Journal {
   journal_id: number
   pk_type: number // 0=评论(手账) 1=帖子 2=服饰 3=搭配 4=图鉴 5=计划 6=3D场景
   pk_id: number
-  journal_time: string // YYYY-MM-DD
+  journal_time: string // YYYY-MM-DD；手账本接口可能为本内有效日
+  /** 手账本接口附带：journal 表原始日期（编辑原手账用） */
+  origin_journal_time?: string
   create_time?: string
   is_enable?: number
   note?: string

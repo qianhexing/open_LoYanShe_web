@@ -85,11 +85,13 @@ export function normalizeClothesAllPayload(payload: unknown): ClothesAllRow[] {
   return []
 }
 
-/** 从列表项中解析有效服饰 id（兼容 number / string） */
-export function parseClothesIdsFromRows(rows: readonly { clothes_id?: unknown }[]): number[] {
+/** 从列表项中解析有效服饰 id（兼容 number / string；缺 clothes_id 时回退 id） */
+export function parseClothesIdsFromRows(
+  rows: readonly { clothes_id?: unknown; id?: unknown }[],
+): number[] {
   const ids: number[] = []
   for (const r of rows) {
-    const raw = r?.clothes_id as unknown
+    const raw = (r?.clothes_id ?? r?.id) as unknown
     const n = typeof raw === 'number' ? raw : Number(raw)
     if (Number.isFinite(n) && n > 0) ids.push(n)
   }
@@ -102,31 +104,41 @@ export async function getClothesAll(params: ClothesAllParams): Promise<WardrobeC
   return rows as WardrobeClothes[]
 }
 
-/** 优先 `/clothes/all`，失败时分页 `/clothes/list` 兜底拼齐 */
+/** 分页 `/clothes/list` 拼齐全量（供 `/clothes/all` 失败或空结果时兜底） */
+async function getClothesListPagedAll(params: ClothesAllParams): Promise<WardrobeClothes[]> {
+  const out: WardrobeClothes[] = []
+  let page = 1
+  const pageSize = 500
+  while (true) {
+    const res = await getClothesList({
+      wardrobe_id: params.wardrobe_id,
+      page,
+      pageSize,
+      password: params.password,
+      qrcode: params.qrcode,
+      filter_list: params.filter_list as Record<string, unknown> | undefined,
+    })
+    const chunk = res.rows ?? []
+    out.push(...chunk)
+    const total = res.count ?? 0
+    if (chunk.length < pageSize || out.length >= total) break
+    page++
+  }
+  return out
+}
+
+/** 优先 `/clothes/all`；失败或空数组时分页 `/clothes/list` 兜底拼齐 */
 export async function getClothesListAllFallback(params: ClothesAllParams ): Promise<WardrobeClothes[]> {
   try {
     const rows = await getClothesAll(params)
-    return Array.isArray(rows) ? rows : []
+    if (Array.isArray(rows) && rows.length > 0) return rows
   } catch {
-    const out: WardrobeClothes[] = []
-    let page = 1
-    const pageSize = 500
-    while (true) {
-      const res = await getClothesList({
-        wardrobe_id: params.wardrobe_id,
-        page,
-        pageSize,
-        password: params.password,
-        qrcode: params.qrcode,
-        filter_list: params.filter_list as Record<string, unknown> | undefined,
-      })
-      const chunk = res.rows ?? []
-      out.push(...chunk)
-      const total = res.count ?? 0
-      if (chunk.length < pageSize || out.length >= total) break
-      page++
-    }
-    return out
+    /* 走 list 兜底 */
+  }
+  try {
+    return await getClothesListPagedAll(params)
+  } catch {
+    return []
   }
 }
 interface sortParams {

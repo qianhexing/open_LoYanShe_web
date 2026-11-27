@@ -47,10 +47,9 @@ const coverPreviewUrl = computed(
 import type { default as QhxSelect, optionsInterface } from '@/components/Qhx/Select.vue'
 import type QhxOptionsChoose from '@/components/Qhx/OptionsChoose.vue'
 const detailImageRef = ref<InstanceType<typeof QhxImagePicker> | null>(null)
-import { uploadImage } from '@/api';
 import { BASE_IMG } from '@/utils/ipConfig'
 import { normalizeClothesImgPath } from '@/utils/libraryClothesSeed'
-import { uploadPairedLiveToOSS } from '@/utils/ossUpload'
+import { uploadFileToOSS, uploadPairedLiveToOSS } from '@/utils/ossUpload'
 import { normalizeRawImgPath } from '@/utils/communityLiveMedia'
 import {
   clothesTermDeletedMessage,
@@ -1496,9 +1495,24 @@ const chooseColor = (color: string) => {
     form.value.color.push(color)
   }
 }
+let initAfterLeaveTimer: ReturnType<typeof setTimeout> | null = null
+
 const closeModel = () => {
   show.value = false
-  initData()
+  // 勿在 leave 动画期间清空插槽 DOM，否则 Safari 易报 parentNode 空引用
+  if (initAfterLeaveTimer) clearTimeout(initAfterLeaveTimer)
+  initAfterLeaveTimer = setTimeout(() => {
+    initAfterLeaveTimer = null
+    if (!show.value) initData()
+  }, 280)
+}
+
+const onModalAfterLeave = () => {
+  if (initAfterLeaveTimer) {
+    clearTimeout(initAfterLeaveTimer)
+    initAfterLeaveTimer = null
+  }
+  if (!show.value) initData()
 }
 
 const handleClose = () => {
@@ -1641,7 +1655,7 @@ const fetchUpload = async (item: ClothesPickerUploadItem) => {
     return normalizeRawImgPath(item.videoUrl)
   }
   if (item.file) {
-    const res = await uploadImage(item.file)
+    const res = await uploadFileToOSS(item.file)
     return res.file_url
   }
   if (item.url) {
@@ -1903,6 +1917,7 @@ defineExpose({
     :close-on-backdrop="false"
     :bottom-inset="tabBarInsetPx"
     @close="handleClose"
+    @after-leave="onModalAfterLeave"
   >
     <div
       class="w-[95vw] max-w-3xl max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50"
@@ -1970,7 +1985,7 @@ defineExpose({
                 class="transition-all duration-200 hover:scale-105"
               >
                 <div class="flex items-center gap-2">
-                  <QhxJellyButton class="cursor-pointer flex items-center justify-center w-5 h-5 text-white rounded-full bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 transition-all" @click.stop="library = null">
+                  <QhxJellyButton class="cursor-pointer flex items-center justify-center w-5 h-5 text-white rounded-full bg-qhx-primary hover:bg-qhx-primaryHover transition-all" @click.stop="library = null">
                     <UIcon name="ant-design:close-outlined" class="text-xs text-white" />
                   </QhxJellyButton>
                   <span class="font-medium">{{ library.name }}</span>
@@ -1982,7 +1997,7 @@ defineExpose({
                 type="submit" 
                 size="sm"
                 :ui="capsuleBtnUi"
-                class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white shadow-md shadow-pink-500/30 transition-all duration-200"
+                class="bg-qhx-primary hover:bg-qhx-primaryHover text-white shadow-md shadow-qhx-primary/30 transition-all duration-200"
                 :loading="loading"
                 @click="showChooseLibrary()"
               >
@@ -2034,7 +2049,7 @@ defineExpose({
                 type="button"
                 size="xs"
                 :ui="capsuleBtnUi"
-                class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white shadow-md shadow-pink-500/30"
+                class="bg-qhx-primary hover:bg-qhx-primaryHover text-white shadow-md shadow-qhx-primary/30"
                 @click="openLibraryCoverPicker"
               >
                 <UIcon name="i-heroicons-photo" class="mr-1" />
@@ -2773,7 +2788,7 @@ defineExpose({
         <UButton
           :loading="loading"
           :ui="capsuleBtnUi"
-          class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white px-6 shadow-lg shadow-pink-500/30 transition-all duration-200"
+          class="bg-qhx-primary hover:bg-qhx-primaryHover text-white px-6 shadow-lg shadow-qhx-primary/30 transition-all duration-200"
           @click="insert"
         >
           {{ type === 1 ? t('clothes.add.confirm_update') : t('clothes.add.confirm_add') }}

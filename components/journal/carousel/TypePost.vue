@@ -51,17 +51,17 @@ const postPreviewList = computed(() => {
 
 <template>
   <template v-if="community">
-    <h3 class="mb-2 text-base font-semibold leading-snug text-[#3d2833] dark:text-[var(--ink-primary)]">
+    <h3 class="mb-2 text-base font-semibold leading-snug text-[var(--ink-primary)]">
       {{ postTitle }}
     </h3>
     <div
       v-if="postRichNodes"
-      class="journal-carousel-type-post__rich text-sm leading-[1.75] text-[#4a2f3d] dark:text-[var(--ink-secondary)]"
+      class="journal-carousel-type-post__rich text-sm leading-[1.75] text-[var(--ink-secondary)]"
       @click.stop
     >
       <SafeRichText :nodes="postRichNodes" />
     </div>
-    <p v-else class="text-sm text-[#8a6f7d] dark:text-[var(--ink-muted)]">暂无正文</p>
+    <p v-else class="text-sm text-[var(--ink-muted)]">暂无正文</p>
     <div
       v-if="postGridList.length"
       class="journal-carousel-type-post__grid mt-3 grid grid-cols-3 gap-2"

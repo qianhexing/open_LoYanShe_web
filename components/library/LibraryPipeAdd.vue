@@ -13,7 +13,7 @@ const ColorPickerRef = ref<InstanceType<typeof QhxColorPicker> | null>(null)
 import type { default as QhxSelect, optionsInterface } from '@/components/Qhx/Select.vue'
 import type customInput from '../Clothes/customInput.vue'
 const detailImageRef = ref<InstanceType<typeof QhxImagePicker> | null>(null)
-import { uploadImage } from '@/api';
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { insertLibraryPipe, type PipeInsertParams } from '@/api/library'
 import dayjs from 'dayjs'
 
@@ -141,7 +141,7 @@ const fetchUpload = async (file: { file: { readonly lastModified: number; readon
   try {
     let url: string
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       url = res.file_url
     } else {
       url = file.url.replace(BASE_IMG, '')

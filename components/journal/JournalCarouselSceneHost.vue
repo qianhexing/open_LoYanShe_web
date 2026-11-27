@@ -280,7 +280,7 @@ defineExpose({
 }
 
 .journal-carousel-scene-host--on {
-  box-shadow: inset 0 0 0 1px rgba(120, 95, 70, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(250, 162, 174, 0.22);
 }
 
 .journal-carousel-scene-host__mount :deep(canvas) {

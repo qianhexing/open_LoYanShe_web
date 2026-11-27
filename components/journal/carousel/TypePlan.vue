@@ -26,16 +26,16 @@ function getPlanProgress(plan: PlanList): number {
 
 <template>
   <div v-if="journal.plan" class="space-y-1.5">
-    <div class="text-base font-semibold text-[#3d2833] dark:text-[var(--ink-primary)]">
+    <div class="text-base font-semibold text-[var(--ink-primary)]">
       {{ journal.plan.plan_name || '未命名计划' }}
     </div>
     <div
       v-if="journal.plan.plan_note"
-      class="line-clamp-2 text-xs text-[#8a6f7d] dark:text-[var(--ink-muted)]"
+      class="line-clamp-2 text-xs text-[var(--ink-muted)]"
     >
       {{ journal.plan.plan_note }}
     </div>
-    <div class="text-xs text-[#8a6f7d] dark:text-[var(--ink-muted)]">
+    <div class="text-xs text-[var(--ink-muted)]">
       ￥{{ formatPlanMoney(journal.plan.have_money) }}/￥{{ formatPlanMoney(journal.plan.need_money) }}
     </div>
     <div class="flex items-center gap-2">
@@ -45,7 +45,7 @@ function getPlanProgress(plan: PlanList): number {
           :style="{ width: `${getPlanProgress(journal.plan)}%` }"
         />
       </div>
-      <span class="text-[10px] text-[#8a6f7d] dark:text-[var(--ink-muted)]">
+      <span class="text-[10px] text-[var(--ink-muted)]">
         {{ Math.ceil(getPlanProgress(journal.plan)) }}%
       </span>
     </div>

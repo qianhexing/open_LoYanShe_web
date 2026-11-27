@@ -15,7 +15,7 @@ const props = withDefaults(
     focusCommentId?: number
     myAvatar: string
     myName?: string
-    /** 场景抽屉内用毛玻璃；普通详情用卡片 */
+    /** glass: scene drawer frosted panel; card: no solid background */
     variant?: 'card' | 'glass'
     reserveBottomForFixedBar?: boolean
   }>(),
@@ -42,7 +42,7 @@ const emit = defineEmits<{
     :class="
       variant === 'glass'
         ? 'community-scene-glass-panel rounded-lg shadow-inner mt-1 border border-white/50 dark:border-white/10'
-        : 'mt-3 rounded-lg bg-qhx-bg-card shadow-lg'
+        : 'mt-3 rounded-lg'
     "
   >
     <div
@@ -56,10 +56,7 @@ const emit = defineEmits<{
       <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ t('comment.title') }}</h3>
       <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('comment.total_count', { n: commentTotal }) }}</span>
     </div>
-    <div
-      class="min-h-[min(50vh,480px)]"
-      :class="variant === 'glass' ? '' : 'bg-white dark:bg-gray-900'"
-    >
+    <div class="min-h-[min(50vh,480px)]">
       <div class="px-4 pt-4 pb-2">
         <div class="mb-3 flex items-center gap-3">
           <UAvatar

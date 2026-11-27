@@ -134,7 +134,7 @@ function isSafeTag(tag: string) {
       图鉴标签
     </template>
     <template v-else-if="node.name === 'emoji'">
-      <QhxEmoji :id="Number.parseInt(node.attrs.href)"></QhxEmoji>
+      <QhxEmoji :id="Number.parseInt(String(node.attrs['data-emoji-id'] || node.attrs.href || '').replace(/^#emoji\/?/, ''), 10)"></QhxEmoji>
     </template>
 
     <a

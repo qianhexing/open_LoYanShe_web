@@ -6,10 +6,10 @@ import {
   insertQrCode,
   updateQrCode,
 } from '@/api/qrcode'
-import { uploadImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import type QhxSelect from '@/components/Qhx/Select.vue'
 import type { optionsInterface } from '@/components/Qhx/Select.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 import {
   buildWardrobeQrcodeSharePayload,
@@ -22,7 +22,7 @@ import dayjs from 'dayjs'
 const { t } = useI18n()
 const toast = useToast()
 const { saving: savingToAlbum, saveToAlbum } = useSaveNetworkImageToAlbum()
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const showModal = ref(false)
 const loading = ref(false)
@@ -268,7 +268,7 @@ async function generateSharePoster(item: QrCode) {
       return
     }
     const file = new File([blob], `wardrobe-qrcode-share-${Date.now()}.jpg`, { type: 'image/jpeg' })
-    const res = await uploadImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       shareErrorMsg.value = t('qrcode.list.upload_fail')
       return

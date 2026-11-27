@@ -15,6 +15,11 @@ import {
   openUserSpaceTab,
   openWardrobeDetail,
 } from '@/composables/useLibraryDetailNavigation'
+import {
+  resolveCommunityDetailBtnStyle,
+  resolveCommunityDetailTheme,
+  type CommunityDetailThemeStyle,
+} from '@/composables/useCommunityDetailTheme'
 import { wardrobeStatusLabel } from '@/utils/wardrobeDisplayI18n'
 
 const { t } = useI18n()
@@ -61,10 +66,10 @@ const progressText = computed(() => {
 const mountedCards = computed(() => {
   const c = current.value
   const rows = list.value
-  const out: { index: number; item: WardrobeRandomItem }[] = []
+  const out: { index: number; item: WardrobeRandomItem; theme: CommunityDetailThemeStyle | null }[] = []
   for (const index of [c - 1, c, c + 1]) {
     const item = rows[index]
-    if (item) out.push({ index, item })
+    if (item) out.push({ index, item, theme: resolveCommunityDetailTheme(item) })
   }
   return out
 })
@@ -370,6 +375,55 @@ function openOwner(item: WardrobeRandomItem) {
   if (uid == null) return
   openUserSpaceTab(uid)
 }
+
+function cardSurfaceStyle(theme: CommunityDetailThemeStyle | null) {
+  if (!theme) return {}
+  return {
+    background: theme.background,
+    backgroundPosition: 'center',
+    ...(theme.fontColor ? { color: theme.fontColor } : {}),
+  }
+}
+
+function cardBtnStyle(theme: CommunityDetailThemeStyle | null) {
+  return resolveCommunityDetailBtnStyle(theme)
+}
+
+function cardMutedClass(theme: CommunityDetailThemeStyle | null) {
+  return theme?.fontColor ? 'opacity-70' : 'text-gray-500 dark:text-gray-400'
+}
+
+function cardTitleClass(theme: CommunityDetailThemeStyle | null) {
+  return theme?.fontColor ? '' : 'text-gray-900 dark:text-white'
+}
+
+function cardMetaClass(theme: CommunityDetailThemeStyle | null) {
+  return theme?.fontColor ? 'opacity-85' : 'text-gray-700 dark:text-gray-200'
+}
+
+function cardOwnerChipClass(theme: CommunityDetailThemeStyle | null) {
+  return theme
+    ? 'bg-black/25 hover:bg-black/35 text-inherit'
+    : 'bg-white/70 dark:bg-black/35 hover:bg-white/90 dark:hover:bg-black/50 text-gray-800 dark:text-gray-100'
+}
+
+function cardClothesNoteClass(theme: CommunityDetailThemeStyle | null) {
+  return theme?.fontColor ? 'opacity-80' : 'text-gray-600 dark:text-gray-300'
+}
+
+const currentTheme = computed(() => {
+  const item = list.value[current.value]
+  return item ? resolveCommunityDetailTheme(item) : null
+})
+
+const currentBackdropStyle = computed(() => {
+  const theme = currentTheme.value
+  if (!theme?.background) return undefined
+  return {
+    background: theme.background,
+    backgroundPosition: 'center',
+  }
+})
 </script>
 
 <template>
@@ -382,7 +436,11 @@ function openOwner(item: WardrobeRandomItem) {
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
   >
-    <div class="ws-backdrop absolute inset-0" />
+    <div
+      class="ws-backdrop absolute inset-0"
+      :class="{ 'ws-backdrop--custom': currentTheme }"
+      :style="currentBackdropStyle"
+    />
 
     <header class="ws-header relative z-10 flex items-center gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
       <button
@@ -445,11 +503,12 @@ function openOwner(item: WardrobeRandomItem) {
 
         <template v-else>
           <article
-            v-for="{ index, item } in mountedCards"
+            v-for="{ index, item, theme } in mountedCards"
             :key="item.wardrobe_id ?? index"
             :ref="(el) => setCardEl(index, el as Element | null)"
-            class="ws-card absolute inset-0 flex flex-col overflow-hidden rounded-[14px] bg-white dark:bg-gray-900 shadow-xl"
-            :style="{ zIndex: cardZIndex(index) }"
+            class="ws-card absolute inset-0 flex flex-col overflow-hidden rounded-[14px] shadow-xl"
+            :class="theme ? 'bg-transparent' : 'bg-white dark:bg-gray-900'"
+            :style="{ zIndex: cardZIndex(index), ...cardSurfaceStyle(theme) }"
             :aria-hidden="index !== current"
           >
             <div class="ws-clothes-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -457,13 +516,22 @@ function openOwner(item: WardrobeRandomItem) {
                 class="ws-hero relative w-full aspect-[2/1] bg-cover bg-center"
                 :style="{ backgroundImage: `url(${coverUrl(item.wardrobe_cover)})` }"
               >
-                <div class="ws-hero-mask absolute inset-0" />
+                <div
+                  class="ws-hero-mask absolute inset-0"
+                  :class="{ 'ws-hero-mask--themed': !!theme }"
+                />
                 <div class="relative z-[1] flex h-full flex-col justify-between p-4">
                   <div class="min-w-0">
-                    <h3 class="text-lg font-bold text-gray-900 dark:text-white truncate drop-shadow-sm">
+                    <h3
+                      class="text-lg font-bold truncate drop-shadow-sm"
+                      :class="cardTitleClass(theme)"
+                    >
                       {{ item.wardrobe_name || t('wardrobe.unnamed') }}
                     </h3>
-                    <div class="mt-1 flex items-center gap-3 text-xs text-gray-700 dark:text-gray-200">
+                    <div
+                      class="mt-1 flex items-center gap-3 text-xs"
+                      :class="cardMetaClass(theme)"
+                    >
                       <span>{{ t('wardrobe.square.collected', { count: clothesCount(item) }) }}</span>
                       <span v-if="formatCreateDate(item.create_date)" class="opacity-80">
                         {{ formatCreateDate(item.create_date) }}
@@ -475,7 +543,8 @@ function openOwner(item: WardrobeRandomItem) {
                     <button
                       v-if="item.user || item.user_id"
                       type="button"
-                      class="flex items-center gap-2 min-w-0 rounded-full bg-white/70 dark:bg-black/35 backdrop-blur-md px-2 py-1 pr-3 hover:bg-white/90 dark:hover:bg-black/50 transition-colors"
+                      class="flex items-center gap-2 min-w-0 rounded-full backdrop-blur-md px-2 py-1 pr-3 transition-colors"
+                      :class="cardOwnerChipClass(theme)"
                       @click.stop="openOwner(item)"
                     >
                       <img
@@ -485,25 +554,30 @@ function openOwner(item: WardrobeRandomItem) {
                         loading="lazy"
                         decoding="async"
                       >
-                      <span class="text-xs font-medium text-gray-800 dark:text-gray-100 truncate max-w-[120px]">
+                      <span class="text-xs font-medium truncate max-w-[120px]">
                         {{ item.user?.user_name || t('wardrobe.square.user') }}
                       </span>
                     </button>
-                    <UButton
-                      size="xs"
-                      color="primary"
-                      class="shrink-0 shadow-sm"
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm transition-opacity"
+                      :class="[
+                        theme?.btnColor ? 'hover:opacity-90' : 'bg-qhx-primary hover:bg-qhx-primaryHover',
+                        !theme?.btnFontColor && 'text-qhx-inverted',
+                      ]"
+                      :style="cardBtnStyle(theme)"
                       @click.stop="enterWardrobe(item)"
                     >
                       {{ t('wardrobe.square.enter') }}
-                    </UButton>
+                    </button>
                   </div>
                 </div>
               </div>
 
               <p
                 v-if="item.wardrobe_desc"
-                class="px-4 pt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400 line-clamp-2"
+                class="px-4 pt-3 text-xs leading-relaxed line-clamp-2"
+                :class="cardMutedClass(theme)"
               >
                 {{ item.wardrobe_desc }}
               </p>
@@ -518,7 +592,10 @@ function openOwner(item: WardrobeRandomItem) {
                     :key="clothes.clothes_id"
                     class="ws-clothes-cell"
                   >
-                    <div class="relative mx-auto w-full overflow-hidden rounded-[10px] bg-gray-100 dark:bg-gray-800 shadow-sm ws-clothes-cover">
+                    <div
+                      class="relative mx-auto w-full overflow-hidden rounded-[10px] shadow-sm ws-clothes-cover"
+                      :class="theme ? 'bg-black/10' : 'bg-gray-100 dark:bg-gray-800'"
+                    >
                       <img
                         v-if="clothes.clothes_img"
                         :src="clothesImgUrl(clothes.clothes_img)"
@@ -536,12 +613,17 @@ function openOwner(item: WardrobeRandomItem) {
                         {{ wardrobeStatusLabel(t, clothes.wardrobe_status) }}
                       </span>
                     </div>
-                    <p class="mt-1 px-0.5 text-center text-[11px] leading-tight text-gray-600 dark:text-gray-300 line-clamp-1 min-h-[1rem]">
+                    <p
+                      class="mt-1 px-0.5 text-center text-[11px] leading-tight line-clamp-1 min-h-[1rem]"
+                      :class="cardClothesNoteClass(theme)"
+                    >
                       {{ clothes.clothes_note || ' ' }}
                     </p>
                     <p
                       v-if="clothes.price"
-                      class="text-center text-[11px] font-medium text-rose-500"
+                      class="text-center text-[11px] font-medium"
+                      :class="theme?.btnColor ? '' : 'text-rose-500'"
+                      :style="theme?.btnColor ? { color: theme.btnColor } : undefined"
                     >
                       ¥{{ clothes.price }}
                     </p>
@@ -549,7 +631,8 @@ function openOwner(item: WardrobeRandomItem) {
                 </div>
                 <div
                   v-else
-                  class="flex min-h-[120px] items-center justify-center text-sm text-gray-400"
+                  class="flex min-h-[120px] items-center justify-center text-sm"
+                  :class="cardMutedClass(theme)"
                 >
                   {{ t('wardrobe.square.no_preview') }}
                 </div>
@@ -586,12 +669,30 @@ function openOwner(item: WardrobeRandomItem) {
   background:
     radial-gradient(120% 80% at 50% -10%, color-mix(in srgb, var(--color-qhx-primary, #f472b6) 28%, transparent), transparent 55%),
     linear-gradient(165deg, #fff0f5 0%, #f7f8fc 48%, #eef2ff 100%);
+  transition: background 0.35s ease;
+}
+
+.ws-backdrop--custom {
+  filter: none;
+  opacity: 1;
+}
+
+.ws-backdrop--custom::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
 }
 
 .dark .ws-backdrop {
   background:
     radial-gradient(120% 80% at 50% -10%, color-mix(in srgb, var(--color-qhx-primary, #f472b6) 22%, transparent), transparent 55%),
     linear-gradient(165deg, #1a1520 0%, #12141c 50%, #151820 100%);
+}
+
+.dark .ws-backdrop--custom::after {
+  background: rgba(0, 0, 0, 0.28);
 }
 
 .ws-header {
@@ -667,12 +768,30 @@ function openOwner(item: WardrobeRandomItem) {
   );
 }
 
+.ws-hero-mask--themed {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.28) 0%,
+    rgba(0, 0, 0, 0.12) 45%,
+    rgba(0, 0, 0, 0.32) 100%
+  );
+}
+
 .dark .ws-hero-mask {
   background: linear-gradient(
     180deg,
     rgba(17, 18, 24, 0.55) 0%,
     rgba(17, 18, 24, 0.42) 45%,
     rgba(17, 18, 24, 0.62) 100%
+  );
+}
+
+.dark .ws-hero-mask--themed {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.22) 45%,
+    rgba(0, 0, 0, 0.48) 100%
   );
 }
 

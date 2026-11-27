@@ -2,7 +2,7 @@
 import type { Community } from '@/types/api'
 import { ContentI18nPkType } from '@/api/content_i18n'
 import { openCommunityDetailTab } from '@/composables/useLibraryDetailNavigation'
-import { useContentTranslate } from '@/composables/useContentTranslate'
+import { useContentI18nActions } from '@/composables/useContentTranslate'
 import {
   normalizeRawImgPath,
   parseCommunityImgList,
@@ -27,12 +27,17 @@ const { size, needJump } = props
 const item = props.item
 
 const {
-  needsTranslate,
-  runTranslate,
   translating,
-  applyTranslateMeta,
-  resolveSourceLang,
-} = useContentTranslate()
+  showTranslateBtn,
+  showOriginalBtn,
+  onTranslate,
+  onShowOriginal,
+} = useContentI18nActions({
+  getItem: () => props.item,
+  pkType: ContentI18nPkType.Community,
+  getPkId: () => Number(props.item.community_id),
+  fields: ['title', 'content'],
+})
 
 function applyCommunityContent(content: string | null | undefined) {
   text.value = ''
@@ -105,30 +110,6 @@ const previewNodes = computed<RichNode[]>(() => {
   return parseRichText(filterIframePlaceholder(text.value))
 })
 
-const showTranslateBtn = computed(() => needsTranslate(props.item))
-
-async function onTranslate(e: MouseEvent) {
-  e.stopPropagation()
-  const pkId = Number(props.item.community_id)
-  if (!pkId) return
-  try {
-    const result = await runTranslate({
-      pkType: ContentI18nPkType.Community,
-      pkId,
-      sourceLang: resolveSourceLang(props.item),
-    })
-    if (!result?.payload) return
-    if (typeof result.payload.title === 'string') {
-      props.item.title = result.payload.title
-    }
-    if (typeof result.payload.content === 'string') {
-      props.item.content = result.payload.content
-    }
-    applyTranslateMeta(props.item, result.lang)
-  } catch (err) {
-    console.error(err)
-  }
-}
 </script>
 <template>
   <div :class="props.className ? props.className :'bg-qhx-bg-card polaroid-card cursor-pointer shadow-lg p-2 m-2 rounded'">
@@ -142,16 +123,26 @@ async function onTranslate(e: MouseEvent) {
           <SafeRichText :nodes="previewNodes" />
         </div>
         <div
-          v-if="showTranslateBtn"
-          class="mt-1 mb-1 flex justify-end"
+          v-if="showTranslateBtn || showOriginalBtn"
+          class="mt-1 mb-1 flex justify-end gap-3"
         >
           <button
+            v-if="showTranslateBtn"
             type="button"
             class="text-xs text-qhx-primary hover:underline disabled:opacity-60"
             :disabled="translating"
             @click.stop="onTranslate($event)"
           >
             {{ translating ? t('contentI18n.translating') : t('contentI18n.translate') }}
+          </button>
+          <button
+            v-if="showOriginalBtn"
+            type="button"
+            class="text-xs text-qhx-primary hover:underline disabled:opacity-60"
+            :disabled="translating"
+            @click.stop="onShowOriginal($event)"
+          >
+            {{ translating ? t('contentI18n.translating') : t('contentI18n.original') }}
           </button>
         </div>
         <div class="flex flex-wrap w-full">

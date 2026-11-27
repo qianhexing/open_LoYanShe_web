@@ -1,7 +1,10 @@
 <!-- 选择衣柜服饰组件 -->
 <template>
-  <QhxModal v-model="show" :trigger-position="clickPosition" @close="handleClose">
-    <div class="w-[95vw] max-w-3xl max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl">
+  <QhxModal v-model="show" :trigger-position="clickPosition" :bottom-inset="tabBarInsetPx" @close="handleClose">
+    <div
+      class="w-[95vw] max-w-3xl max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl"
+      :style="modalPanelStyle"
+    >
       <!-- 头部 -->
       <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-pink-50 to-purple-50 dark:from-gray-800 dark:to-gray-800 flex-shrink-0">
         <div class="text-lg font-semibold text-gray-800 dark:text-gray-100">
@@ -56,12 +59,13 @@
               </div>
               <span class="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">{{ choose_item.clothes_note || '未命名' }}</span>
             </div>
-            <UButton
-              class="bg-qhx-primary text-white"
+            <button
+              type="button"
+              class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
               @click="confirmChoose"
             >
               确认选择
-            </UButton>
+            </button>
           </div>
           <!-- 确认选择（多选） -->
           <div
@@ -72,12 +76,13 @@
               已选 {{ choose_items.length }} 件
               <span v-if="maxCount > 0" class="text-gray-500 dark:text-gray-400">/ 最多 {{ maxCount }} 件</span>
             </span>
-            <UButton
-              class="bg-qhx-primary text-white flex-shrink-0"
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
               @click="confirmChoose"
             >
               确认关联
-            </UButton>
+            </button>
           </div>
         </div>
 
@@ -145,7 +150,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { getClothesSearch } from '@/api/wardrobe'
 import type { WardrobeClothes } from '@/types/api'
 import { BASE_IMG } from '@/utils/ipConfig'
@@ -167,6 +172,16 @@ const emit = defineEmits<{
 }>()
 
 const configStore = useConfigStore()
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { maxHeight: `calc(90dvh - ${tabBarInsetPx.value}px)` }
+    : undefined,
+)
 const show = ref(false)
 const keywords = ref('')
 const page = ref(1)

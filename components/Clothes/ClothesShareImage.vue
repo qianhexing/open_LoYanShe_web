@@ -180,10 +180,10 @@
 
 <script setup lang="ts">
 import { useToast } from '#imports'
-import { uploadShareImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxJellyButton from '@/components/Qhx/JellyButton.vue'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 import {
   buildClothesSharePayload,
@@ -215,7 +215,7 @@ const showSharePreviewModal = ref(false)
 const selectedKeys = ref<string[]>([])
 const highQuality = ref(false)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const availableFields = computed(() => getAvailableClothesShareFields(props.source))
 
@@ -320,7 +320,7 @@ async function confirmAndGenerate() {
       `clothes-share-${source.clothesId ?? Date.now()}-${Date.now()}.jpg`,
       { type: 'image/jpeg' },
     )
-    const res = await uploadShareImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       toast.add({ title: '上传失败', color: 'red', icon: 'i-heroicons-x-circle' })
       return

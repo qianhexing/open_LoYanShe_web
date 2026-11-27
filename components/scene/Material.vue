@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { Effect, Material, TemplateInterface } from '@/types/api';
 const configStore = useConfigStore()
-import { uploadImage } from '@/api';
 import { isLikelyImageFile } from '@/utils/heicUploadGate'
 import { insertMaterial } from '@/api/material'
 import { uploadFileToOSS } from '@/utils/ossUpload'
@@ -152,7 +151,7 @@ const onCustomFileChange = async (e: Event) => {
   customUploading.value = true
   try {
     if (isImage) {
-      const uploaded = await uploadImage(file)
+      const uploaded = await uploadFileToOSS(file)
       const created = await insertMaterial({
         materia_title: file.name,
         materia_url: uploaded.file_url,
@@ -231,7 +230,7 @@ const onCustomFileChange = async (e: Event) => {
 
 const onUpdateFiles = (file: File[]) => {
   console.log('选择的文件', file)
-  uploadImage(file[0])
+  uploadFileToOSS(file[0])
     .then(async (res) => {
       console.log('上传返回', res)
       if ( imageType.value === 0) {

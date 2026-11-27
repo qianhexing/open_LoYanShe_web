@@ -15,16 +15,15 @@ import QhxTabs from '@/components/Qhx/Tabs.vue'
 import QhxTabPanel from '@/components/Qhx/TabPanel.vue'
 
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
-
+import QhxImageRegionSelect from '@/components/Qhx/ImageRegionSelect.vue'
+import type { ImageRegionCropResult } from '@/utils/imageRegion'
 import { openUserSpaceTab } from '@/composables/useLibraryDetailNavigation'
-
 import { BASE_IMG } from '@/utils/ipConfig'
-
 import { uploadImageOSS } from '@/utils/ossUpload'
 
 
 
-const PAGE_SIZE = 10
+const PAGE_SIZE = 20
 
 const TAB_LABELS = ['帖子', '图鉴'] as const
 
@@ -77,14 +76,14 @@ const matchedUser = ref<User | null>(null)
 
 
 const imagePickerRef = ref<InstanceType<typeof QhxImagePicker> | null>(null)
-
 const imageSearchLoading = ref(false)
-
 const imageSearchUploading = ref(false)
-
 const queryImageUrl = ref('')
-
 const queryImagePreview = ref('')
+const regionSelectOpen = ref(false)
+const regionSelectSrc = ref('')
+const regionSelectPos = ref({ x: 0, y: 0 })
+let regionSelectObjectUrl = ''
 
 const imageSearchTags = ref<LibraryImageSearchTags>({})
 
@@ -149,11 +148,10 @@ function resetKeywordResults() {
 function resetImageResults() {
 
   queryImageUrl.value = ''
-
   queryImagePreview.value = ''
-
   imageSearchList.value = []
-
+  regionSelectOpen.value = false
+  revokeRegionSelectSrc()
   imagePickerRef.value?.clear()
 
 }
@@ -468,55 +466,68 @@ async function openImageSearchPicker() {
 
 
 
-async function handleImageFiles(files: File[]) {
-
-  const file = files[0]
-
-  if (!file) return
-
-  if (!(await ensureLoggedInForImageSearch())) return
-
-
-
-  imageSearchUploading.value = true
-
-  try {
-
-    const path = await uploadImageOSS({ file })
-
-    const fullUrl = toFullImageUrl(path)
-
-    queryImagePreview.value = URL.createObjectURL(file)
-
-    await runImageSearch(fullUrl)
-
-  } catch (e) {
-
-    if (import.meta.client) {
-
-      console.error('图片上传失败:', e)
-
-    }
-
-    toast.add({
-
-      title: '图片上传失败',
-
-      description: '请稍后重试',
-
-      icon: 'i-heroicons-x-circle',
-
-      color: 'red',
-
-    })
-
-  } finally {
-
-    imageSearchUploading.value = false
-
+function revokeRegionSelectSrc() {
+  if (regionSelectObjectUrl) {
+    URL.revokeObjectURL(regionSelectObjectUrl)
+    regionSelectObjectUrl = ''
   }
-
+  regionSelectSrc.value = ''
 }
+
+function openRegionSelect(file: File, event?: MouseEvent) {
+  revokeRegionSelectSrc()
+  regionSelectObjectUrl = URL.createObjectURL(file)
+  regionSelectSrc.value = regionSelectObjectUrl
+  if (event) {
+    regionSelectPos.value = { x: event.clientX, y: event.clientY }
+  } else if (typeof window !== 'undefined') {
+    regionSelectPos.value = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+  }
+  regionSelectOpen.value = true
+}
+
+function onRegionSelectCancel() {
+  regionSelectOpen.value = false
+  revokeRegionSelectSrc()
+  imagePickerRef.value?.clear()
+}
+
+async function onRegionSelectConfirm(result: ImageRegionCropResult) {
+  regionSelectOpen.value = false
+  revokeRegionSelectSrc()
+  imageSearchUploading.value = true
+  try {
+    const path = await uploadImageOSS({ file: result.file })
+    const fullUrl = toFullImageUrl(path)
+    queryImagePreview.value = result.dataUrl
+    await runImageSearch(fullUrl)
+  } catch (e) {
+    if (import.meta.client) {
+      console.error('图片上传失败:', e)
+    }
+    toast.add({
+      title: '图片上传失败',
+      description: '请稍后重试',
+      icon: 'i-heroicons-x-circle',
+      color: 'red',
+    })
+  } finally {
+    imageSearchUploading.value = false
+    imagePickerRef.value?.clear()
+  }
+}
+
+async function handleImageFiles(files: File[]) {
+  const file = files[0]
+  if (!file) return
+  if (!(await ensureLoggedInForImageSearch())) return
+  openRegionSelect(file)
+}
+
+onUnmounted(() => {
+  revokeRegionSelectSrc()
+})
+
 
 
 
@@ -654,6 +665,14 @@ useHead({
 
 
 
+function goBack() {
+  if (import.meta.client && window.history.length > 1) {
+    router.back()
+    return
+  }
+  void navigateTo('/')
+}
+
 definePageMeta({
 
   name: 'search',
@@ -665,525 +684,285 @@ definePageMeta({
 
 
 <template>
-
-  <div class="search-page min-h-screen bg-[#f4f1f6] pb-10 dark:bg-[#14161a]">
-
+  <div class="search-page min-h-screen bg-[#f5f5f5] pb-12 dark:bg-[#0f1115]">
     <QhxImagePicker
-
       ref="imagePickerRef"
-
       class="hidden"
-
       :multiple="false"
-
       @update:files="handleImageFiles"
-
     />
 
-
+    <QhxImageRegionSelect
+      v-model="regionSelectOpen"
+      :image-src="regionSelectSrc"
+      :trigger-position="regionSelectPos"
+      title="选择识图区域"
+      hint="框选实际要比对的图鉴区域，确认后再上传识图。"
+      confirm-text="确认并识图"
+      @confirm="onRegionSelectConfirm"
+      @cancel="onRegionSelectCancel"
+    />
 
     <header
-
-      class="sticky top-0 z-30 border-b border-gray-200/70 bg-[#f4f1f6]/95 backdrop-blur-md dark:border-gray-800 dark:bg-[#14161a]/95"
-
-      style="padding-top: max(0.75rem, env(safe-area-inset-top, 0px))"
-
+      class="sticky top-0 z-30 border-b border-black/5 bg-[#f5f5f5]/92 backdrop-blur-md dark:border-white/5 dark:bg-[#0f1115]/92"
+      style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
     >
+      <div class="mx-auto flex max-w-3xl items-center gap-2 px-3 pb-2.5 pt-1">
+        <button
+          type="button"
+          class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-700 transition active:bg-black/5 dark:text-gray-200 dark:active:bg-white/10"
+          aria-label="返回"
+          @click="goBack"
+        >
+          <UIcon name="i-heroicons-chevron-left-20-solid" class="h-5 w-5" />
+        </button>
 
-      <div class="mx-auto flex max-w-3xl items-center gap-2 px-4 pb-3 pt-1">
-
-        <div class="search-input-shell min-w-0 flex-1 rounded-2xl px-3 py-2">
-
+        <div class="search-input-shell min-w-0 flex-1 rounded-full px-3.5 py-2">
           <div class="flex items-center gap-2">
-
-            <UIcon name="i-heroicons-magnifying-glass-20-solid" class="h-5 w-5 shrink-0 text-gray-400" />
-
+            <UIcon name="i-heroicons-magnifying-glass-20-solid" class="h-4 w-4 shrink-0 text-gray-400" />
             <input
-
               v-model="inputValue"
-
               type="search"
-
               enterkeyhint="search"
-
-              placeholder="检索关键词，多条件用空格分割"
-
-              class="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
-
+              placeholder="搜索帖子、图鉴，或点相机识图"
+              class="min-w-0 flex-1 bg-transparent text-[14px] text-gray-900 outline-none placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
               @focus="handleFocus"
-
               @keyup.enter="handleSearch"
-
             />
-
             <button
-
               type="button"
-
-              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-gray-200/80 text-gray-600 transition hover:border-qhx-primary/40 hover:text-qhx-primary disabled:opacity-60 dark:border-gray-700 dark:text-gray-300"
-
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-500 transition hover:text-qhx-primary disabled:opacity-60"
               :disabled="isImageBusy"
-
               aria-label="识图搜索"
-
               title="识图搜索图鉴（需登录）"
-
               @click="openImageSearchPicker"
-
             >
-
               <UIcon
-
                 :name="isImageBusy ? 'i-heroicons-arrow-path-20-solid' : 'i-heroicons-camera-20-solid'"
-
                 class="h-4 w-4"
-
                 :class="{ 'animate-spin': isImageBusy }"
-
               />
-
             </button>
-
-            <button
-
-              type="button"
-
-              class="rounded-xl bg-qhx-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
-
-              :disabled="isSearching"
-
-              @click="handleSearch"
-
-            >
-
-              搜索
-
-            </button>
-
           </div>
-
         </div>
 
+        <button
+          type="button"
+          class="shrink-0 px-1.5 text-[15px] font-semibold text-qhx-primary transition active:opacity-70 disabled:opacity-50"
+          :disabled="isSearching"
+          @click="handleSearch"
+        >
+          搜索
+        </button>
       </div>
-
     </header>
 
-
-
-    <main class="mx-auto max-w-3xl px-4 pt-4">
-
-      <section
-
-        v-if="showHistory && !hasSearched"
-
-        class="rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900/90"
-
-      >
-
-        <div class="mb-3 flex items-center justify-between">
-
-          <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-100">搜索历史</h2>
-
-          <div class="flex items-center gap-2">
-
+    <main class="mx-auto max-w-3xl px-3 pt-3">
+      <section v-if="showHistory && !hasSearched" class="pt-1">
+        <div class="mb-3 flex items-center justify-between px-0.5">
+          <h2 class="text-[15px] font-semibold text-gray-900 dark:text-gray-100">历史记录</h2>
+          <div class="flex items-center gap-3">
             <button
-
               v-if="historyKeywords.length"
-
               type="button"
-
-              class="text-xs text-gray-500 transition hover:text-red-500"
-
+              class="text-xs text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-300"
               @click="showDeleteHistory = !showDeleteHistory"
-
             >
-
               {{ showDeleteHistory ? '完成' : '管理' }}
-
             </button>
-
             <button
-
               v-if="historyKeywords.length && showDeleteHistory"
-
               type="button"
-
-              class="text-xs text-red-500"
-
+              class="text-xs text-rose-500"
               @click="clearHistory"
-
             >
-
               清空
-
             </button>
-
           </div>
-
         </div>
-
-
 
         <div v-if="historyKeywords.length" class="flex flex-wrap gap-2">
-
           <div
-
             v-for="keyword in historyKeywords"
-
             :key="keyword"
-
-            class="inline-flex max-w-full items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-
+            class="inline-flex max-w-full items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[13px] text-gray-700 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:bg-gray-900 dark:text-gray-200"
           >
-
             <button type="button" class="truncate" @click="handleHistorySearch(keyword)">
-
               {{ keyword }}
-
             </button>
-
             <button
-
               v-if="showDeleteHistory"
-
               type="button"
-
-              class="text-gray-400 hover:text-red-500"
-
+              class="text-gray-300 hover:text-rose-500"
               aria-label="删除"
-
               @click="removeHistory(keyword)"
-
             >
-
               <UIcon name="i-heroicons-x-mark-20-solid" class="h-3.5 w-3.5" />
-
             </button>
-
           </div>
-
         </div>
-
-        <p v-else class="text-sm text-gray-500 dark:text-gray-400">
-
-          输入关键词搜索社区帖子或图鉴，也可点击相机按钮识图搜图鉴
-
-        </p>
-
-      </section>
-
-
-
-      <section v-else-if="hasSearched && searchMode === 'image'" class="space-y-4">
-
-        <div class="search-card flex items-center gap-3 rounded-2xl border border-gray-200/80 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-900/90">
-
-          <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-gray-200/80 dark:border-gray-700">
-
-            <img
-
-              v-if="queryImagePreview"
-
-              :src="queryImagePreview"
-
-              alt="识图查询"
-
-              class="h-full w-full object-cover"
-
-            />
-
-          </div>
-
-          <div class="min-w-0 flex-1">
-
-            <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">识图搜索</p>
-
-            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-
-              {{ imageSearchLoading ? '正在分析图片并匹配图鉴…' : `共 ${imageSearchList.length} 条相似结果` }}
-
-            </p>
-
-          </div>
-
-          <button
-
-            type="button"
-
-            class="shrink-0 rounded-xl border border-gray-200 px-3 py-1.5 text-xs text-gray-600 transition hover:border-qhx-primary/40 hover:text-qhx-primary dark:border-gray-700 dark:text-gray-300"
-
-            @click="backToKeywordSearch"
-
-          >
-
-            返回
-
-          </button>
-
-        </div>
-
-
-
-        <div v-if="imageSearchLoading && !imageSearchList.length" class="py-16 text-center text-sm text-gray-500">
-
-          正在识图搜索…
-
-        </div>
-
         <div
-
-          v-else-if="!imageSearchList.length"
-
-          class="rounded-2xl border border-dashed border-gray-300 bg-white/70 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-400"
-
-        >
-
-          未找到相似图鉴，试试换一张图片或补充筛选条件
-
-        </div>
-
-        <SearchLibraryResults
-
           v-else
-
-          :items="imageSearchList"
-
-          :keywords="[]"
-
-          show-similarity-score
-
-        />
-
+          class="rounded-2xl bg-white/80 px-4 py-10 text-center dark:bg-gray-900/60"
+        >
+          <UIcon name="i-heroicons-magnifying-glass-20-solid" class="mx-auto mb-3 h-8 w-8 text-gray-300" />
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            搜帖子 / 图鉴，或点相机以图搜款
+          </p>
+        </div>
       </section>
 
-
-
-      <section v-else-if="hasSearched" class="space-y-4">
-
-        <div
-
-          v-if="matchedUser"
-
-          class="search-card flex cursor-pointer items-center gap-3 rounded-2xl border border-qhx-primary/25 bg-white p-4 shadow-sm dark:bg-gray-900/90"
-
-          @click="openUser(matchedUser.user_id)"
-
-        >
-
-          <img
-
-            v-if="matchedUser.user_face"
-
-            :src="`${BASE_IMG}${matchedUser.user_face}?x-oss-process=image/quality,q_80/resize,w_96,h_96`"
-
-            :alt="matchedUser.user_name"
-
-            class="h-12 w-12 rounded-full object-cover ring-2 ring-qhx-primary/20"
-
-            loading="lazy"
-
-          />
-
-          <div class="min-w-0 flex-1">
-
-            <div class="flex items-center gap-2">
-
-              <span class="truncate text-base font-semibold text-gray-900 dark:text-gray-100">
-
-                {{ matchedUser.user_name }}
-
-              </span>
-
-              <span
-
-                v-if="matchedUser.level != null"
-
-                class="rounded-md bg-qhx-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-qhx-primary"
-
-              >
-
-                LV{{ matchedUser.level }}
-
-              </span>
-
-            </div>
-
-            <p class="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-
-              {{ matchedUser.signature?.trim() || '暂时没有签名' }}
-
-            </p>
-
+      <section v-else-if="hasSearched && searchMode === 'image'" class="space-y-3">
+        <div class="flex items-center gap-3 rounded-2xl bg-white px-3 py-2.5 dark:bg-gray-900/90">
+          <div class="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800">
+            <img
+              v-if="queryImagePreview"
+              :src="queryImagePreview"
+              alt="识图查询"
+              class="h-full w-full object-cover"
+            />
           </div>
-
-          <UIcon name="i-heroicons-chevron-right-20-solid" class="h-5 w-5 text-gray-400" />
-
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">识图结果</p>
+            <p class="mt-0.5 text-xs text-gray-400">
+              {{ imageSearchLoading ? '正在分析图片…' : `找到 ${imageSearchList.length} 条相似图鉴` }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="shrink-0 text-[13px] font-medium text-qhx-primary"
+            @click="backToKeywordSearch"
+          >
+            重选
+          </button>
         </div>
 
+        <div v-if="imageSearchLoading && !imageSearchList.length" class="py-20 text-center text-sm text-gray-400">
+          正在识图搜索…
+        </div>
+        <div
+          v-else-if="!imageSearchList.length"
+          class="rounded-2xl bg-white/80 px-4 py-12 text-center text-sm text-gray-400 dark:bg-gray-900/50"
+        >
+          未找到相似图鉴，试试换一张或调整框选区域
+        </div>
+        <SearchLibraryResults
+          v-else
+          :items="imageSearchList"
+          :keywords="[]"
+          show-similarity-score
+        />
+      </section>
 
+      <section v-else-if="hasSearched" class="space-y-3">
+        <div
+          v-if="matchedUser"
+          class="flex cursor-pointer items-center gap-3 rounded-2xl bg-white px-3 py-3 dark:bg-gray-900/90"
+          @click="openUser(matchedUser.user_id)"
+        >
+          <img
+            v-if="matchedUser.user_face"
+            :src="`${BASE_IMG}${matchedUser.user_face}?x-oss-process=image/quality,q_80/resize,w_96,h_96`"
+            :alt="matchedUser.user_name"
+            class="h-11 w-11 rounded-full object-cover"
+            loading="lazy"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="truncate text-[15px] font-semibold text-gray-900 dark:text-gray-100">
+                {{ matchedUser.user_name }}
+              </span>
+              <span
+                v-if="matchedUser.level != null"
+                class="rounded bg-qhx-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-qhx-primary"
+              >
+                LV{{ matchedUser.level }}
+              </span>
+            </div>
+            <p class="mt-0.5 truncate text-xs text-gray-400">
+              {{ matchedUser.signature?.trim() || '这个人很懒，还没有签名' }}
+            </p>
+          </div>
+          <span class="text-xs font-medium text-qhx-primary">主页</span>
+        </div>
 
         <QhxTabs
-
           :tabs="[...TAB_LABELS]"
-
           :tab_counts="tabCounts"
-
           sticky
-
-          :sticky_offset="72"
-
+          :sticky_offset="64"
         >
-
           <QhxTabPanel :index="0">
-
             <div class="pt-3">
-
-              <div v-if="paging[0].loading && !communityList.length" class="py-16 text-center text-sm text-gray-500">
-
+              <div v-if="paging[0].loading && !communityList.length" class="py-20 text-center text-sm text-gray-400">
                 正在搜索帖子…
-
               </div>
-
               <div
-
                 v-else-if="!communityList.length"
-
-                class="rounded-2xl border border-dashed border-gray-300 bg-white/70 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-400"
-
+                class="rounded-2xl bg-white/80 px-4 py-12 text-center text-sm text-gray-400 dark:bg-gray-900/50"
               >
-
-                未找到相关帖子，试试调整关键词
-
+                没有找到相关帖子
               </div>
-
               <template v-else>
-
                 <SearchCommunityResults :items="communityList" :keywords="confirmKeywords" />
-
-                <div v-if="canLoadMore(0)" class="mt-4 flex justify-center">
-
+                <div v-if="canLoadMore(0)" class="mt-3 flex justify-center pb-2">
                   <button
-
                     type="button"
-
-                    class="rounded-full border border-gray-200 bg-white px-5 py-2 text-sm text-gray-700 transition hover:border-qhx-primary/40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-
+                    class="rounded-full bg-white px-5 py-2 text-sm text-gray-600 shadow-sm dark:bg-gray-900 dark:text-gray-300"
                     :disabled="paging[0].loading"
-
                     @click="loadMore(0)"
-
                   >
-
                     {{ paging[0].loading ? '加载中…' : '加载更多' }}
-
                   </button>
-
                 </div>
-
               </template>
-
             </div>
-
           </QhxTabPanel>
-
-
 
           <QhxTabPanel :index="1">
-
             <div class="pt-3">
-
-              <div v-if="paging[1].loading && !libraryList.length" class="py-16 text-center text-sm text-gray-500">
-
+              <div v-if="paging[1].loading && !libraryList.length" class="py-20 text-center text-sm text-gray-400">
                 正在搜索图鉴…
-
               </div>
-
               <div
-
                 v-else-if="!libraryList.length"
-
-                class="rounded-2xl border border-dashed border-gray-300 bg-white/70 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-400"
-
+                class="rounded-2xl bg-white/80 px-4 py-12 text-center text-sm text-gray-400 dark:bg-gray-900/50"
               >
-
-                未找到相关图鉴，试试调整关键词
-
+                没有找到相关图鉴
               </div>
-
               <template v-else>
-
                 <SearchLibraryResults :items="libraryList" :keywords="confirmKeywords" />
-
-                <div v-if="canLoadMore(1)" class="mt-4 flex justify-center">
-
+                <div v-if="canLoadMore(1)" class="mt-3 flex justify-center pb-2">
                   <button
-
                     type="button"
-
-                    class="rounded-full border border-gray-200 bg-white px-5 py-2 text-sm text-gray-700 transition hover:border-qhx-primary/40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-
+                    class="rounded-full bg-white px-5 py-2 text-sm text-gray-600 shadow-sm dark:bg-gray-900 dark:text-gray-300"
                     :disabled="paging[1].loading"
-
                     @click="loadMore(1)"
-
                   >
-
                     {{ paging[1].loading ? '加载中…' : '加载更多' }}
-
                   </button>
-
                 </div>
-
               </template>
-
             </div>
-
           </QhxTabPanel>
-
         </QhxTabs>
-
       </section>
-
     </main>
-
   </div>
-
 </template>
 
-
-
 <style scoped>
-
 .search-input-shell {
-
   background: #fff;
-
-  border: 1px solid rgb(229 231 235 / 0.9);
-
-  box-shadow:
-
-    inset 2px 2px 6px rgb(15 23 42 / 0.04),
-
-    inset -2px -2px 6px rgb(255 255 255 / 0.9);
-
+  border: 1px solid transparent;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
 }
-
-
 
 .dark .search-input-shell {
-
-  background: rgb(17 24 39 / 0.9);
-
-  border-color: rgb(55 65 81 / 0.9);
-
-  box-shadow:
-
-    inset 2px 2px 6px rgb(0 0 0 / 0.25),
-
-    inset -1px -1px 4px rgb(255 255 255 / 0.03);
-
+  background: rgb(24 27 34 / 0.95);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
 }
-
 </style>
+
 
 

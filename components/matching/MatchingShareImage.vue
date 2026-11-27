@@ -144,9 +144,9 @@
 </template>
 
 <script setup lang="ts">
-import { uploadImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 
 const toast = useToast()
@@ -197,7 +197,7 @@ const errorMsg = ref('')
 const serverRelativeUrl = ref('')
 const showSharePreviewModal = ref(false)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 const hasCachedShare = computed(() => serverRelativeUrl.value.trim().length > 0)
 
 watch(
@@ -946,7 +946,7 @@ async function generateAndUpload() {
     const file = new File([blob], `matching-share-${payload.matchingId}-${Date.now()}.jpg`, {
       type: 'image/jpeg',
     })
-    const res = await uploadImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       notifyShareError('上传失败：未返回地址')
       return

@@ -19,9 +19,9 @@
           <UIcon name="i-heroicons-link" class="h-5 w-5 text-violet-600 dark:text-violet-400" />
         </div>
         <div class="min-w-0 pt-0.5">
-          <p class="font-semibold text-violet-900 dark:text-violet-100">关联内容</p>
+          <p class="font-semibold text-violet-900 dark:text-violet-100">{{ $t('community.related_content') }}</p>
           <p class="mt-0.5 text-xs leading-relaxed text-violet-800/85 dark:text-violet-200/85">
-            {{ foreignContextLabel }}发布成功后会与该条目自动关联。
+            {{ foreignContextLabel }}{{ $t('community.related_auto_link') }}
           </p>
         </div>
       </div>
@@ -52,17 +52,17 @@
               aria-hidden="true"
             />
             <p class="mt-3 text-center text-xs text-gray-500 dark:text-gray-400">
-              加载编辑器…
+              {{ $t('community.loading_editor') }}
             </p>
           </div>
         </template>
       </ClientOnly>
 
       <p class="mt-6 px-4 pb-6 text-center text-[11px] text-gray-400 dark:text-gray-500 md:mt-8 md:pb-8 md:text-xs">
-        遵守社区规范，友善交流。如需返回列表，
+        {{ $t('community.guideline') }}
         <NuxtLink to="/community"
           class="font-medium text-pink-600 underline-offset-2 hover:underline dark:text-pink-400">
-          进入社区首页
+          {{ $t('community.go_home') }}
         </NuxtLink>
       </p>
     </main>
@@ -103,15 +103,16 @@ async function ensureUniWebview() {
 const route = useRoute()
 const router = useRouter()
 const config = useConfigStore()
+const { t } = useI18n()
 
 useHead({
-  title: '发帖分享',
+  title: () => t('community.post_page_title'),
   meta: [
     {
       name: 'description',
-      content: '在社区发布帖子，分享搭配与同好交流。'
-    }
-  ]
+      content: () => t('community.post_page_description'),
+    },
+  ],
 })
 
 /** 单列页内给编辑器略大一点的可视高度 */
@@ -128,17 +129,18 @@ const foreignContextLabel = computed(() => {
   const fk = foreignPkFromQuery.value
   if (!fk) return null
   const { pk_type, pk_id } = fk
-  const typeNames: Record<number, string> = {
-    0: '店铺',
-    1: '实体店',
-    2: '衣柜服饰',
-    3: '搭配场景',
-    4: '搭配清单',
-    5: '合集考据',
-    6: '茶会返图',
-    7: '图鉴返图'
+  const typeKeys: Record<number, string> = {
+    0: 'community.foreign_context.shop',
+    1: 'community.foreign_context.physical_shop',
+    2: 'community.foreign_context.clothes',
+    3: 'community.foreign_context.scene',
+    4: 'community.foreign_context.matching',
+    5: 'community.foreign_context.compilations',
+    6: 'community.foreign_context.teaparty',
+    7: 'community.foreign_context.library',
   }
-  const name = typeNames[pk_type] ?? '相关内容'
+  const key = typeKeys[pk_type]
+  const name = key ? t(key) : t('community.foreign_context.related')
   return `${name} #${pk_id}`
 })
 

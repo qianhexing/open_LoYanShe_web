@@ -1,7 +1,6 @@
-// 没改好
+// 默认 OSS 直传（qhxUploadOss）；可选经服务器 /qhxUpload 中转（见 imageUpload.uploadViaServer）
 import type { BaseResponse, Config, Swiper, Icon, FileInterface } from '@/types/api';
-import { BASE_IMG } from '@/utils/ipConfig';
-import { ensureAllowedImageForUpload } from '@/utils/heicUploadGate';
+import { uploadFileToOSS, uploadImageOSS, uploadTempFileToOSS } from '@/utils/ossUpload';
 
 export async function getConfig(): Promise<Config> {
   const response = await use$Get<BaseResponse<Config>>('/config');
@@ -19,35 +18,32 @@ export async function getHomeIcon(data: IconParams): Promise<Icon[]> {
   return response.data;
 }
 
-export async function uploadImage(file: File): Promise<FileInterface> {
-  const ready = await ensureAllowedImageForUpload(file, { assumeImage: true })
+/** 经服务器中转上传（旧 /qhxUpload FormData） */
+export async function uploadFileViaServer(file: File): Promise<FileInterface> {
   const formData = new FormData()
-  formData.append('file', ready)
-  const response = await use$Post<BaseResponse<FileInterface>>('/qhxUpload', formData);
-  return response.data;
-}
-
-export interface UploadImageToTempOptions {
-  /** 跳过后端默认 8MB 体积校验（分享图等场景） */
-  skipSizeLimit?: boolean
-}
-
-/** 上传到服务器 temp 目录（与 /qhxUpload 约定传 path=temp，若后端字段名不同请改此处） */
-export async function uploadImageToTemp(file: File, options?: UploadImageToTempOptions): Promise<FileInterface> {
-  const ready = await ensureAllowedImageForUpload(file, { assumeImage: true })
-  const formData = new FormData()
-  formData.append('file', ready)
-  formData.append('path', 'temp')
-  if (options?.skipSizeLimit) {
-    formData.append('skip_size_limit', '1')
-  }
+  formData.append('file', file)
   const response = await use$Post<BaseResponse<FileInterface>>('/qhxUpload', formData)
   return response.data
 }
 
-/** 分享图专用上传：temp 目录且跳过后端 8MB 体积限制 */
-export async function uploadShareImageToTemp(file: File): Promise<FileInterface> {
-  return uploadImageToTemp(file, { skipSizeLimit: true })
+/** @deprecated 请直接用 uploadFileToOSS；内部会按上传方式偏好分支 */
+export async function uploadImage(file: File): Promise<FileInterface> {
+  return uploadFileToOSS(file)
+}
+
+export interface UploadImageToTempOptions {
+  /** 兼容旧参数；OSS temp 直传不再经 Node 体积校验 */
+  skipSizeLimit?: boolean
+}
+
+/** @deprecated 请直接用 uploadTempFileToOSS；保留兼容，已改为 OSS temp 直传 */
+export async function uploadImageToTemp(file: File, _options?: UploadImageToTempOptions): Promise<{ file_url: string }> {
+  return uploadTempFileToOSS(file)
+}
+
+/** @deprecated 请直接用 uploadTempFileToOSS */
+export async function uploadShareImageToTemp(file: File): Promise<{ file_url: string }> {
+  return uploadTempFileToOSS(file)
 }
 interface fontParams{
   charset: string  // 可选字段
@@ -57,15 +53,9 @@ export async function createFont(data: fontParams): Promise<FileInterface> {
   return response.data;
 }
 
-export async function uploadImageUrl(file: { file: File; url: string; }): Promise<string> {
-  let url: string
-  if (file.file) {
-    const res = await uploadImage(file.file)
-    url = res.file_url
-  } else {
-    url = file.url.replace(BASE_IMG, '')
-  }
-  return url
+/** @deprecated 请直接用 uploadImageOSS */
+export async function uploadImageUrl(file: { file?: File; url?: string }): Promise<string> {
+  return uploadImageOSS(file)
 }
 
 // OSS 上传相关接口

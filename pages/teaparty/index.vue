@@ -133,7 +133,7 @@ const formatDate = (date: Date | string | undefined) => {
           </UButton>
         <UButton
           icon="i-heroicons-plus"
-          class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white"
+          class="bg-qhx-primary hover:bg-qhx-primaryHover text-white"
           @click="(e: MouseEvent) => openAddTeaparty(e)"
         >
           新增茶会

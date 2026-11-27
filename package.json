@@ -5,7 +5,7 @@
   "scripts": {
     "cz": "czg",
     "preinstall": "node ./scripts/preinstall.js",
-    "dev": "nuxt dev",
+    "dev": "node --max-old-space-size=8192 ./node_modules/nuxt/bin/nuxt.mjs dev",
     "build": "node --max-old-space-size=8192 ./node_modules/nuxt/bin/nuxt.mjs build",
     "generate": "node --max-old-space-size=8192 ./node_modules/nuxt/bin/nuxt.mjs generate",
     "preview": "nuxt preview",
@@ -50,6 +50,7 @@
     "three_gpu_picking": "^1.0.4",
     "tippy.js": "^6.3.7",
     "typescript": "^5.7.3",
+    "vue": "^3.5.13",
     "vuedraggable": "^4.1.0"
   },
   "packageManager": "pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0",

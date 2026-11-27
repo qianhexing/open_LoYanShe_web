@@ -35,6 +35,11 @@ const props = withDefaults(
      * 适合重内容卡片（如手账）；轻量图轮播保持默认 false。
      */
     virtualWindow?: boolean
+    /**
+     * 单页相对容器宽度的百分比（1–100，默认 100）。
+     * 小于 100 时可露出左右相邻页（如书架 peek）；步进与 slide 宽度一致，两侧自动居中。
+     */
+    slidePercent?: number
     /** 根节点额外 class */
     rootClass?: string
   }>(),
@@ -46,6 +51,7 @@ const props = withDefaults(
     arrows: false,
     pauseOnInteraction: true,
     virtualWindow: false,
+    slidePercent: 100,
     rootClass: ''
   }
 )
@@ -68,6 +74,16 @@ const DRAG_THRESHOLD = 56
 const RUBBER_BAND_FACTOR = 0.35
 
 const slideCount = computed(() => Math.max(0, props.items.length))
+
+const resolvedSlidePercent = computed(() => {
+  const n = Number(props.slidePercent ?? 100)
+  if (!Number.isFinite(n)) return 100
+  return Math.min(100, Math.max(1, n))
+})
+
+const slideSidePadPercent = computed(() =>
+  resolvedSlidePercent.value < 100 ? (100 - resolvedSlidePercent.value) / 2 : 0,
+)
 
 function clampIndex(i: number): number {
   const n = slideCount.value
@@ -140,11 +156,19 @@ watch(slideCount, (n) => {
 })
 
 const trackTransformStyle = computed(() => {
-  const basePercent = currentIndex.value * 100
+  const step = resolvedSlidePercent.value
+  const basePercent = currentIndex.value * step
   const swipePercent = (swipeOffset.value / Math.max(containerWidth.value, 1)) * 100
+  // 不用 paddingLeft（会改变 slide 百分比基准导致偏心）；用侧向偏移把当前页居中
+  const pad = slideSidePadPercent.value
   return {
-    transform: `translate3d(-${basePercent - swipePercent}%, 0, 0)`
+    transform: `translate3d(${pad - basePercent + swipePercent}%, 0, 0)`,
   }
+})
+
+const slideStyle = computed(() => {
+  const w = resolvedSlidePercent.value
+  return w < 100 ? { width: `${w}%` } : undefined
 })
 
 function applyRubberBand(rawDelta: number): number {
@@ -320,8 +344,12 @@ defineExpose({
       <div
         v-for="(item, i) in items"
         :key="i"
-        class="qhx-carousel-slide shrink-0 w-full"
-        :class="{ 'qhx-carousel-slide--placeholder': virtualWindow && !isInRenderWindow(i) }"
+        class="qhx-carousel-slide shrink-0"
+        :class="[
+          resolvedSlidePercent >= 100 ? 'w-full' : '',
+          { 'qhx-carousel-slide--placeholder': virtualWindow && !isInRenderWindow(i) },
+        ]"
+        :style="slideStyle"
         role="group"
         :aria-roledescription="`第 ${i + 1} 张，共 ${slideCount} 张`"
         :aria-hidden="i !== currentIndex"

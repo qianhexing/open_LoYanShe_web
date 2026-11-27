@@ -1,24 +1,22 @@
 <template>
-  <Transition :name="`drawer-${isMobile ? 'bottom' : 'right'}`">
-  <QhxBottomDrawer 
-    v-if="show" 
-    :direction="isMobile ? 'bottom' : 'right'" 
-    :default-size="isMobile ? 600 : 500"
-  >
-    <div class="flex flex-col h-full">
+  <QhxModal v-model="show" :bottom-inset="tabBarInsetPx" @close="onModalClose">
+    <div class="flex w-[95vw] max-w-md max-h-[min(90dvh,720px)] flex-col overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-gray-900">
       <!-- 标题栏 -->
-      <div class="flex items-center justify-between mb-2 px-2 pt-2 flex-shrink-0 border-b border-gray-200 dark:border-gray-700 pb-3">
-        <h3 class="text-lg font-bold text-gray-800 dark:text-gray-200">{{ t('wardrobe.search.title') }}</h3>
+      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 dark:border-gray-700">
+        <h3 class="text-base font-bold text-gray-800 dark:text-gray-100">{{ t('wardrobe.search.title') }}</h3>
         <button
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
+          aria-label="关闭"
           @click="closeModel"
-          class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors group"
         >
-          <UIcon name="i-heroicons-x-mark" class="text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200 transition-colors" />
+          <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
         </button>
       </div>
 
       <!-- 可滚动内容区域 -->
-      <div class="flex-1 overflow-y-auto px-2 py-2">
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
+        <div v-show="filterExpanded">
         <!-- 所属衣柜 -->
         <div v-if="wardrobeList.length > 0" class="mb-3 flex items-start gap-3">
           <div class="text-sm font-semibold text-gray-800 dark:text-gray-200 flex-shrink-0 w-20">{{ t('wardrobe.search.belong') }}</div>
@@ -137,7 +135,7 @@
           </div>
         </div>
 
-        <!-- 筛选颜色 -->
+        <!-- 筛选颜色（色值） -->
         <div class="mb-3 flex items-start gap-3">
           <div class="text-sm font-semibold text-gray-800 dark:text-gray-200 flex-shrink-0 w-20">{{ t('wardrobe.search.color') }}</div>
           <div class="flex-1 flex flex-wrap gap-2">
@@ -160,6 +158,17 @@
           </div>
         </div>
 
+        <!-- 文本颜色 -->
+        <div class="mb-3 flex items-center gap-3">
+          <div class="text-sm font-semibold text-gray-800 dark:text-gray-200 flex-shrink-0 w-20">{{ t('wardrobe.search.color_text') }}</div>
+          <input
+            v-model="filter_list.color_text"
+            type="text"
+            :placeholder="t('wardrobe.search.color_text_placeholder')"
+            class="flex-1 rounded-[10px] border border-gray-300 bg-gray-50 px-4 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          />
+        </div>
+
         <!-- 拥有状态 -->
         <div class="mb-3 flex items-start gap-3">
           <div class="text-sm font-semibold text-gray-800 dark:text-gray-200 flex-shrink-0 w-20">{{ t('wardrobe.search.status') }}</div>
@@ -176,13 +185,13 @@
                 </button>
               </div>
             </QhxTag>
-            <UButton
-              size="xs"
-              variant="outline"
+            <button
+              type="button"
+              class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
               @click="openStatusSelect"
             >
               {{ t('wardrobe.search.select_status') }}
-            </UButton>
+            </button>
           </div>
         </div>
 
@@ -202,13 +211,13 @@
                 </button>
               </div>
             </QhxTag>
-            <UButton
-              size="xs"
-              variant="outline"
+            <button
+              type="button"
+              class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
               @click="openClothesPartSelect"
             >
               {{ t('wardrobe.search.select_part') }}
-            </UButton>
+            </button>
           </div>
         </div>
 
@@ -410,35 +419,45 @@
                 </button>
               </div>
             </QhxTag>
-            <UButton
-              size="xs"
-              variant="outline"
+            <button
+              type="button"
+              class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
               @click="openTagsSelect"
             >
               {{ t('wardrobe.search.select_tags') }}
-            </UButton>
+            </button>
           </div>
         </div>
+        </div>
 
-        <!-- 操作按钮 -->
-        <div class="mb-4 flex gap-2">
-          <UButton
-            color="primary"
-            class="flex-1"
-            :ui="capsuleBtnUi"
+        <!-- 操作按钮：搜索后收起筛选，搜索 → 重选（保留条件） -->
+        <div
+          class="sticky top-0 z-10 mb-3 flex gap-2 bg-white py-2 dark:bg-gray-900"
+        >
+          <button
+            v-if="filterExpanded"
+            type="button"
+            class="inline-flex flex-1 items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             @click="handleSearch"
           >
             {{ t('common.search') }}
-          </UButton>
-          <UButton
-            color="gray"
-            variant="outline"
-            class="flex-1"
-            :ui="capsuleBtnUi"
+          </button>
+          <button
+            v-else
+            type="button"
+            class="inline-flex flex-1 items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+            @click="expandFilter"
+          >
+            {{ t('wardrobe.search.reselect') }}
+          </button>
+          <button
+            v-if="filterExpanded"
+            type="button"
+            class="inline-flex flex-1 items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
             @click="clearFilter"
           >
             {{ t('wardrobe.search.clear') }}
-          </UButton>
+          </button>
         </div>
 
         <!-- 搜索结果列表 -->
@@ -485,6 +504,15 @@
                     class="inline-block"
                   />
                 </div>
+                <div v-if="item.color_text" class="flex flex-wrap gap-1 mb-1 items-center">
+                  <span class="text-xs text-gray-600 dark:text-gray-400">{{ t('wardrobe.search.color_text') }}</span>
+                  <QhxTag
+                    v-for="(name, colorTextIndex) in item.color_text.split(',')"
+                    :key="colorTextIndex"
+                  >
+                    {{ name.trim() }}
+                  </QhxTag>
+                </div>
                 <div v-if="item.season" class="flex flex-wrap gap-1 mb-1 items-center">
                   <span class="text-xs text-gray-600 dark:text-gray-400">{{ t('wardrobe.search.season_label') }}</span>
                   <QhxTag
@@ -521,91 +549,90 @@
         />
       </div>
     </div>
+  </QhxModal>
 
-    <!-- 季节选择 -->
-    <QhxOptionsChoose
-      ref="seasonSelectRef"
-      :title="t('wardrobe.search.choose_season_title')"
-      :options="seasonOptions"
-      :empty-confirm-message="t('wardrobe.search.choose_season_empty')"
-      @select="confirmSeason"
-    />
+  <!-- 季节选择 -->
+  <QhxOptionsChoose
+    ref="seasonSelectRef"
+    :title="t('wardrobe.search.choose_season_title')"
+    :options="seasonOptions"
+    :empty-confirm-message="t('wardrobe.search.choose_season_empty')"
+    @select="confirmSeason"
+  />
 
-    <!-- 衣柜选择 -->
-    <QhxSelect
-      v-model="showWardrobeSelect"
-      ref="wardrobeSelectRef"
-      :options="wardrobeOptions"
-      @select="confirmWardrobe"
-    />
+  <!-- 衣柜选择 -->
+  <QhxSelect
+    v-model="showWardrobeSelect"
+    ref="wardrobeSelectRef"
+    :options="wardrobeOptions"
+    @select="confirmWardrobe"
+  />
 
-    <!-- 状态选择 -->
-    <QhxOptionsChoose
-      ref="statusSelectRef"
-      :title="t('wardrobe.search.choose_status_title')"
-      :options="wardrobeStatusOptions"
-      :can-customize="true"
-      :undeletable-values="['已拥有', '待补款', '已出']"
-      :empty-confirm-message="t('wardrobe.search.choose_status_empty')"
-      @select="confirmStatus"
-      @delete="(item) => onDeleteConfigOption('wardrobe_status', item)"
-    />
+  <!-- 状态选择 -->
+  <QhxOptionsChoose
+    ref="statusSelectRef"
+    :title="t('wardrobe.search.choose_status_title')"
+    :options="wardrobeStatusOptions"
+    :can-customize="true"
+    :undeletable-values="['已拥有', '待补款', '已出']"
+    :empty-confirm-message="t('wardrobe.search.choose_status_empty')"
+    @select="confirmStatus"
+    @delete="(item) => onDeleteConfigOption('wardrobe_status', item)"
+  />
 
-    <!-- 部位选择 -->
-    <QhxOptionsChoose
-      ref="clothesPartSelectRef"
-      :title="t('wardrobe.search.choose_part_title')"
-      :options="clothesPartOptions"
-      :can-customize="true"
-      :empty-confirm-message="t('wardrobe.search.choose_part_empty')"
-      @select="confirmClothesPart"
-      @delete="(item) => onDeleteConfigOption('clothes_part', item)"
-    />
+  <!-- 部位选择 -->
+  <QhxOptionsChoose
+    ref="clothesPartSelectRef"
+    :title="t('wardrobe.search.choose_part_title')"
+    :options="clothesPartOptions"
+    :can-customize="true"
+    :empty-confirm-message="t('wardrobe.search.choose_part_empty')"
+    @select="confirmClothesPart"
+    @delete="(item) => onDeleteConfigOption('clothes_part', item)"
+  />
 
-    <!-- 标签选择 -->
-    <QhxOptionsChoose
-      ref="tagsSelectRef"
-      :title="t('wardrobe.search.choose_tags_title')"
-      :options="tagsOptions"
-      :can-customize="true"
-      :empty-confirm-message="t('wardrobe.search.choose_tags_empty')"
-      @select="confirmTags"
-      @delete="(item) => onDeleteConfigOption('tags', item)"
-    />
+  <!-- 标签选择 -->
+  <QhxOptionsChoose
+    ref="tagsSelectRef"
+    :title="t('wardrobe.search.choose_tags_title')"
+    :options="tagsOptions"
+    :can-customize="true"
+    :empty-confirm-message="t('wardrobe.search.choose_tags_empty')"
+    @select="confirmTags"
+    @delete="(item) => onDeleteConfigOption('tags', item)"
+  />
 
-    <!-- 颜色选择弹窗 -->
-    <UModal v-model="showColorChoose">
-      <UCard>
-        <template #header>
-          <div class="flex items-center justify-between">
-            <h3 class="text-lg font-semibold">{{ t('wardrobe.search.choose_color_title') }}</h3>
-            <UButton
-              color="gray"
-              variant="ghost"
-              icon="i-heroicons-x-mark"
-              @click="showColorChoose = false"
-            />
-          </div>
-        </template>
-        <div class="p-2">
-          <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">{{ t('wardrobe.search.choose_color_hint') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <div
-              v-for="(color, index) in wardrobeColors"
-              :key="index"
-              :style="{ background: color, width: '35px', height: '35px', borderRadius: '8px' }"
-              class="cursor-pointer hover:opacity-80 transition-opacity"
-              @click="colorChoose(color)"
-            />
-            <div v-if="wardrobeColors.length === 0" class="text-sm text-gray-500">
-              {{ t('wardrobe.search.no_colors') }}
-            </div>
+  <!-- 颜色选择弹窗 -->
+  <QhxModal v-model="showColorChoose" :z-index="220">
+    <div class="w-[min(94vw,360px)] overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-gray-900">
+      <div class="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 dark:border-gray-700">
+        <h3 class="text-base font-semibold text-gray-800 dark:text-gray-100">{{ t('wardrobe.search.choose_color_title') }}</h3>
+        <button
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+          aria-label="关闭"
+          @click="showColorChoose = false"
+        >
+          <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+        </button>
+      </div>
+      <div class="p-4">
+        <p class="mb-4 text-sm text-gray-600 dark:text-gray-400">{{ t('wardrobe.search.choose_color_hint') }}</p>
+        <div class="flex flex-wrap gap-2">
+          <div
+            v-for="(color, index) in wardrobeColors"
+            :key="index"
+            :style="{ background: color, width: '35px', height: '35px', borderRadius: '8px' }"
+            class="cursor-pointer transition-opacity hover:opacity-80"
+            @click="colorChoose(color)"
+          />
+          <div v-if="wardrobeColors.length === 0" class="text-sm text-gray-500">
+            {{ t('wardrobe.search.no_colors') }}
           </div>
         </div>
-      </UCard>
-    </UModal>
-  </QhxBottomDrawer>
-  </Transition>
+      </div>
+    </div>
+  </QhxModal>
 </template>
 
 <script setup lang="ts">
@@ -631,7 +658,6 @@ import {
 import dayjs from 'dayjs'
 
 const { t } = useI18n()
-const capsuleBtnUi = { rounded: 'rounded-full' } as const
 
 interface Props {
   wardrobeList?: Wardrobe[]
@@ -650,6 +676,8 @@ const emit = defineEmits<{
 }>()
 
 const show = ref(false)
+/** 筛选区是否展开；点搜索后收起，点重选再展开（不清空条件） */
+const filterExpanded = ref(true)
 const list = ref<WardrobeClothes[]>([])
 const page = ref(1)
 const pageSize = ref(10)
@@ -660,11 +688,9 @@ const wardrobeStore = useWardrobeStore()
 const configStore = useConfigStore()
 let uni: any
 const port = computed(() => configStore.getPort())
-
-// 判断是否为移动端
-const isMobile = computed(() => {
-  if (typeof window === 'undefined') return false
-  return window.innerWidth < 768
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
 })
 
 // 季节选项（value 保持库内中文，label 随语言）
@@ -718,6 +744,7 @@ const wardrobeColors = computed(() => {
 const filter_list = ref({
   wardrobe_id: [] as Array<{ value: number | string; label: string }>,
   color: [] as string[],
+  color_text: '',
   times: {
     start_times: null as number | null,
     end_times: null as number | null
@@ -966,12 +993,21 @@ const jumpToClothes = (item: WardrobeClothes) => {
 const formatFilterList = () => {
   const filterList: Array<{ field: string; op: string; value: string | number | Record<string, unknown> }> = []
 
-  // 颜色
+  // 颜色（色值）
   if (filter_list.value.color.length > 0) {
     filterList.push({
       field: 'color',
       op: 'and',
       value: filter_list.value.color.join(',')
+    })
+  }
+
+  // 文本颜色
+  if (filter_list.value.color_text && filter_list.value.color_text.trim() !== '') {
+    filterList.push({
+      field: 'color_text',
+      op: 'and',
+      value: filter_list.value.color_text.trim()
     })
   }
 
@@ -1100,11 +1136,17 @@ const formatFilterList = () => {
   return filterList
 }
 
-// 搜索
+// 搜索：收起上方筛选，保留条件
 const handleSearch = () => {
   filter_list1.value = formatFilterList()
   page.value = 1
+  filterExpanded.value = false
   getClothesSearchData()
+}
+
+/** 重选：仅展开筛选，不清空已填条件与结果 */
+const expandFilter = () => {
+  filterExpanded.value = true
 }
 
 // 清空筛选
@@ -1112,6 +1154,7 @@ const clearFilter = () => {
   filter_list.value = {
     wardrobe_id: [],
     color: [],
+    color_text: '',
     times: {
       start_times: null,
       end_times: null
@@ -1217,6 +1260,7 @@ const formatDate = (dateStr?: string | Date) => {
 
 // 显示模态框
 const showModel = () => {
+  filterExpanded.value = true
   show.value = true
   if (props.canChoose) {
     handleSearch()
@@ -1229,12 +1273,18 @@ const closeModel = () => {
   initData()
 }
 
+const onModalClose = () => {
+  initData()
+}
+
 // 初始化数据
 const initData = () => {
+  filterExpanded.value = true
   list.value = []
   filter_list.value = {
     wardrobe_id: [],
     color: [],
+    color_text: '',
     times: {
       start_times: null,
       end_times: null

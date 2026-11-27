@@ -108,7 +108,7 @@ import type { Wardrobe, WardrobeClothes } from '@/types/api'
 import { getClothesList, type ClothesParams } from '@/api/wardrobe'
 import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 
 const toast = useToast()
@@ -130,7 +130,7 @@ const showSharePreviewModal = ref(false)
 
 const canGenerate = computed(() => !!props.wardrobeId && !!props.info?.wardrobe_id)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const previewSrc = computed(() => {
   const rel = serverRelativeUrl.value.trim()

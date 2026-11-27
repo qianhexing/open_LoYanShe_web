@@ -1,9 +1,10 @@
 import type { BaseResponse, PaginationParams, PaginationResponse, Compilations } from '@/types/api';
 import { use$Post } from '@/composables/httpCore'
 
-/** 合集 pk_type：0 图鉴 · 1 公开搭配合集 · 3 搭配夹 */
+/** 合集 pk_type：0 图鉴 · 1 公开搭配合集 · 2 手账本 · 3 搭配夹 */
 export const COMP_PK_TYPE_LIBRARY = 0
 export const COMP_PK_TYPE_MATCHING_PUBLIC = 1
+export const COMP_PK_TYPE_JOURNAL_FOLDER = 2
 export const COMP_PK_TYPE_MATCHING_FOLDER = 3
 
 // 创建合集
@@ -41,11 +42,27 @@ export async function getCompContribution(
   return await use$Post<BaseResponse<Compilations>>('/comp/contribution', data)
 }
 
-// 批量新增合集数据
+/**
+ * 批量新增合集数据
+ * - 手账本（pk_type=2）可传 `update_time`（YYYY-MM-DD）写入 comp_list，作为本内展示日
+ */
 export async function insertCompDetailArray(
-  data: { comp_id: number; library_id: number[] }
+  data: { comp_id: number; library_id: number[]; update_time?: string }
 ): Promise<BaseResponse<null>> {
   return await use$Post<BaseResponse<null>>('/comp/detail/insert/array', data)
+}
+
+/**
+ * 更新合集内容行（手账本：只改本内展示日）
+ * POST /comp/detail/update
+ * body: { comp_id, library_id|journal_id, update_time: YYYY-MM-DD }
+ */
+export async function updateCompDetail(data: {
+  comp_id: number
+  library_id: number
+  update_time: string
+}): Promise<BaseResponse<unknown>> {
+  return await use$Post<BaseResponse<unknown>>('/comp/detail/update', data)
 }
 
 // 获取合集列表（带分页）
@@ -58,9 +75,13 @@ export async function getCompList(
   )
 }
 
-/** 当前用户全部搭配夹（pk_type=3），对齐 /wardrobe/my */
-export async function getCompMy(): Promise<Compilations[]> {
-  const response = await use$Post<BaseResponse<Compilations[]>>('/comp/my', {})
+/** 当前用户私有合集：默认搭配夹 pk_type=3；手账本传 pk_type=2 */
+export async function getCompMy(params?: {
+  pk_type?: number
+}): Promise<Compilations[]> {
+  const response = await use$Post<BaseResponse<Compilations[]>>('/comp/my', {
+    pk_type: params?.pk_type ?? COMP_PK_TYPE_MATCHING_FOLDER,
+  })
   return response.data ?? []
 }
 
@@ -143,11 +164,13 @@ export async function deleteCompListUser(
   return await use$Post<BaseResponse<null>>('/comp/detail/delete/user', data)
 }
 
-/** 合集详情行：图鉴带 library；搭配合集/搭配夹带 matching_list */
+/** 合集详情行：图鉴带 library；搭配合集/搭配夹带 matching_list；手账本 pk_type=2 时 library_id=journal_id 且带 journal */
 export interface CompDetailRow {
   comp_list_id?: number
   comp_id?: number
   library_id?: number
+  /** 手账本：library_id 即 journal_id，详情含 journal */
+  journal?: { journal_id?: number; journal_time?: string; [key: string]: unknown }
   matching_list?: {
     matching_id: number
     cover?: string

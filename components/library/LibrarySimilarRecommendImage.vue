@@ -81,9 +81,9 @@
 
 <script setup lang="ts">
 import { useToast } from '#imports'
-import { uploadImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 import {
   drawLibraryRecommendCanvas,
@@ -103,7 +103,7 @@ const generating = ref(false)
 const serverRelativeUrl = ref('')
 const showPreviewModal = ref(false)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const previewSrc = computed(() => {
   const rel = serverRelativeUrl.value.trim()
@@ -185,7 +185,7 @@ async function generateAndUpload() {
       `library-recommend-${payload.libraryId ?? Date.now()}-${Date.now()}.jpg`,
       { type: 'image/jpeg' },
     )
-    const res = await uploadImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       toast.add({ title: '上传失败', color: 'red', icon: 'i-heroicons-x-circle' })
       return

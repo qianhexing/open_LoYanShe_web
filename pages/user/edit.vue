@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { uploadImage } from '@/api/index'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import type { User } from '@/types/api'
 import type { default as QhxSelect } from '@/components/Qhx/Select.vue'
 import EmailBindModal from '@/components/user/EmailBindModal.vue'
+import PhoneBindModal from '@/components/user/PhoneBindModal.vue'
 import RenameModal from '@/components/user/RenameModal.vue'
 import { formatFormerNamesLabel } from '@/utils/userName'
+import { formatFormerPhonesLabel, maskPhone } from '@/utils/phone'
 // biome-ignore lint/style/useImportType: Vue SFC 组件供模板与 InstanceType 使用
 import CommunityCustomStyleForm from '@/components/community/CommunityCustomStyleForm.vue'
 import {
@@ -15,6 +17,8 @@ import {
   serializeCommunityCustomStyle,
   type CommunityCustomStyle,
 } from '@/utils/communityCustomStyle'
+import { useImageUploadStore } from '@/stores/imageUpload'
+import { storeToRefs } from 'pinia'
 
 const { t } = useI18n()
 
@@ -33,8 +37,14 @@ useHead({
 
 const userStore = useUserStore()
 const configStore = useConfigStore()
+const imageUploadStore = useImageUploadStore()
+const { uploadViaServer } = storeToRefs(imageUploadStore)
 const toast = useToast()
 const router = useRouter()
+
+function setUploadMode(viaServer: boolean) {
+  imageUploadStore.setUploadViaServer(viaServer)
+}
 
 const user = ref<User | null>(null)
 const config = computed(() => configStore.config)
@@ -42,12 +52,21 @@ const loading = ref(false)
 const uploadingAvatar = ref(false)
 const showAddressPicker = ref(false)
 const showEmailModal = ref(false)
+const showPhoneModal = ref(false)
 const showRenameModal = ref(false)
 const addressClickPosition = ref({ x: 0, y: 0 })
 const avatarInput = ref<HTMLInputElement | null>(null)
 
 const formerNamesLabel = computed(() =>
   formatFormerNamesLabel(user.value?.former_name)
+)
+
+const displayPhone = computed(() =>
+  maskPhone(user.value?.user_phone) || ''
+)
+
+const formerPhonesLabel = computed(() =>
+  formatFormerPhonesLabel(user.value?.former_phone)
 )
 
 const styleSelectRef = ref<InstanceType<typeof QhxSelect>>()
@@ -130,7 +149,7 @@ function parseMessageConfig(
 async function fetchCustomStyleUpload(file: { file?: File; url: string }) {
   try {
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       return res.file_url.replace(BASE_IMG, '')
     }
     return file.url.replace(BASE_IMG, '')
@@ -198,7 +217,7 @@ const handleAvatarChange = async (event: Event) => {
   uploadingAvatar.value = true
 
   try {
-    const result = await uploadImage(file)
+    const result = await uploadFileToOSS(file)
     formData.user_face = result.file_url.replace(BASE_IMG, '')
     if (user.value) {
       user.value.user_face = formData.user_face
@@ -486,6 +505,10 @@ const handleEmailBindSuccess = async () => {
   await fetchUserInfo()
 }
 
+const handlePhoneBindSuccess = async () => {
+  await fetchUserInfo()
+}
+
 const handleRenameSuccess = async () => {
   await fetchUserInfo()
 }
@@ -520,6 +543,7 @@ const loadAddressData = async () => {
 }
 
 onMounted(async () => {
+  imageUploadStore.initFromLocalStorage()
   uni = await import('@dcloudio/uni-webview-js').catch((err) => {
     console.error('Failed to load uni-webview-js:', err)
   })
@@ -677,6 +701,37 @@ onActivated(() => {
             rows="4"
             class="edit-textarea"
           />
+        </div>
+
+        <!-- 手机号 -->
+        <div class="mb-5">
+          <label class="edit-label">{{ $t('user.edit.phone') }}</label>
+          <div class="flex items-center gap-2">
+            <input
+              :value="displayPhone || $t('user.edit.phone_unbound')"
+              type="text"
+              disabled
+              class="edit-input flex-1 disabled:cursor-not-allowed disabled:opacity-70"
+            >
+            <QhxJellyButton>
+              <button
+                type="button"
+                class="shrink-0 rounded-full border border-qhx-primary/40 bg-white px-3.5 py-2 text-sm font-medium text-qhx-primary transition-colors hover:bg-qhx-primary/5 dark:bg-gray-800"
+                @click="showPhoneModal = true"
+              >
+                {{ $t('user.edit.rebind_phone') }}
+              </button>
+            </QhxJellyButton>
+          </div>
+          <p
+            v-if="formerPhonesLabel"
+            class="mt-1 text-xs text-gray-400 dark:text-gray-500"
+          >
+            {{ formerPhonesLabel }}
+          </p>
+          <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+            {{ $t('user.edit.phone_sms_hint') }}
+          </p>
         </div>
 
         <!-- 邮箱 -->
@@ -899,6 +954,52 @@ onActivated(() => {
         </div>
       </section>
 
+      <!-- 图片上传方式 -->
+      <section class="edit-section mb-4">
+        <div class="edit-section__header">
+          <span class="edit-section__dot" />
+          <h2 class="edit-section__title">{{ $t('user.edit.section_upload') }}</h2>
+        </div>
+        <div class="space-y-2">
+          <div class="text-sm font-medium text-gray-900 dark:text-white">
+            {{ $t('user.edit.upload_mode') }}
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400">
+            {{ $t('user.edit.upload_mode_hint') }}
+          </p>
+          <div
+            class="inline-flex rounded-full border border-gray-200 bg-gray-100 p-0.5 dark:border-gray-600 dark:bg-gray-800"
+            role="radiogroup"
+            :aria-label="$t('user.edit.upload_mode')"
+          >
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="!uploadViaServer"
+              class="rounded-full px-4 py-1.5 text-xs font-medium transition-colors"
+              :class="!uploadViaServer
+                ? 'bg-qhx-primary text-white'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'"
+              @click="setUploadMode(false)"
+            >
+              {{ $t('user.edit.upload_mode_direct') }}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="uploadViaServer"
+              class="rounded-full px-4 py-1.5 text-xs font-medium transition-colors"
+              :class="uploadViaServer
+                ? 'bg-qhx-primary text-white'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'"
+              @click="setUploadMode(true)"
+            >
+              {{ $t('user.edit.upload_mode_server') }}
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- 自定义主题 -->
       <section class="edit-section mb-4">
         <CommunityCustomStyleForm
@@ -1048,6 +1149,12 @@ onActivated(() => {
       v-model="showEmailModal"
       :user="user"
       @success="handleEmailBindSuccess"
+    />
+
+    <PhoneBindModal
+      v-model="showPhoneModal"
+      :user="user"
+      @success="handlePhoneBindSuccess"
     />
 
     <RenameModal

@@ -7,7 +7,14 @@
     <!-- 头部 -->
     <div class="flex items-center justify-between border-b border-gray-200/60 dark:border-gray-700 px-4 py-3 shrink-0">
       <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">选择衣柜</h3>
-      <UButton color="gray" variant="ghost" icon="i-heroicons-x-mark" @click="closeModel" />
+      <button
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+        aria-label="关闭"
+        @click="closeModel"
+      >
+        <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+      </button>
     </div>
 
     <div class="p-4 space-y-4 overflow-y-auto min-h-0 flex-1">
@@ -35,7 +42,13 @@
       <!-- 筛选栏 -->
       <div class="flex justify-between items-center">
         <div v-show="choose_list.length !== 0">已选择 {{ choose_list.length }}</div>
-        <UButton color="primary" @click="multipleChoose">确认选择</UButton>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
+          @click="multipleChoose"
+        >
+          确认选择
+        </button>
       </div>
       <div class="space-y-6 max-h-[60vh] overflow-y-auto">
         <!-- 已选列表 -->

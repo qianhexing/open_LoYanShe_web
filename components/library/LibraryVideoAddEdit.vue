@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import type { LibraryVideo } from '@/types/api'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import { BASE_IMG } from '@/utils/ipConfig'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { insertLibraryVideo, updateLibraryVideo } from '@/api/library'
 
 const props = withDefaults(defineProps<{
@@ -90,7 +90,7 @@ const editModel = (item: LibraryVideo, event?: MouseEvent) => {
 
 const fetchUpload = async (img: { file?: File; url?: string }) => {
   if (img.file) {
-    const res = await uploadImage(img.file)
+    const res = await uploadFileToOSS(img.file)
     return res.file_url
   }
   if (img.url) {
@@ -221,7 +221,7 @@ defineExpose({
         </UButton>
         <UButton
           :loading="loading"
-          class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white px-6 shadow-lg shadow-pink-500/30 transition-all duration-200"
+          class="bg-qhx-primary hover:bg-qhx-primaryHover text-white px-6 shadow-lg shadow-qhx-primary/30 transition-all duration-200"
           @click="submit"
         >
           {{ type === 1 ? '确认修改' : '确认添加' }}

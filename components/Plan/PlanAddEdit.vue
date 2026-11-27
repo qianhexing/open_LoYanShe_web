@@ -2,7 +2,7 @@
 import { ref, computed, watch, nextTick, unref } from 'vue'
 import type { PlanList, WardrobeClothes } from '@/types/api'
 import { insertPlanList, updatePlanList, planListRelate } from '@/api/plan'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import type WardrobeClothesChoose from '@/components/Wardrobe/WardrobeClothesChoose.vue'
@@ -267,7 +267,7 @@ const initData = () => {
 const fetchUpload = async (file: { file?: File; url?: string }): Promise<string> => {
   try {
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       return res.file_url
     }
     if (file.url) {

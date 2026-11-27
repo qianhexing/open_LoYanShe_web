@@ -137,10 +137,8 @@ onBeforeUnmount(() => {
 }
 
 .journal-carousel-type-scene__placeholder {
-  color: var(--ink-faint, #9d8090);
-  background:
-    linear-gradient(160deg, rgba(184, 92, 72, 0.08) 0%, transparent 55%),
-    var(--paper-dent);
+  color: var(--ink-faint, #a0a0a0);
+  background: var(--paper-dent);
 }
 
 .journal-carousel-type-scene__toggle {

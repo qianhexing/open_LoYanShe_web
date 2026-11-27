@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getAlbumDetail, getAlbumList, insertAlbum, updateAlbum } from '@/api/album'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import type { AlbumChildInput } from '@/types/api'
@@ -129,7 +129,7 @@ const onUpdateCoverFiles = async (files: File[]) => {
   if (wasPublicOnLoad.value) return
   if (files.length > 0) {
     try {
-      const result = await uploadImage(files[0])
+      const result = await uploadFileToOSS(files[0])
       form.value.album_cover = result.file_url
     } catch (error) {
       console.error('封面上传失败:', error)
@@ -151,7 +151,7 @@ const onUpdateChildCoverFiles = async (files: File[]) => {
 
   if (files.length > 0) {
     try {
-      const result = await uploadImage(files[0])
+      const result = await uploadFileToOSS(files[0])
       children.value[index].album_cover = result.file_url
     } catch (error) {
       console.error('子目标封面上传失败:', error)

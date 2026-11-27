@@ -6,7 +6,7 @@ import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import type { ImagePickerPreviewItem } from '@/components/Qhx/ImagePicker.vue'
 import { extractClothesFromImage, insertClothes } from '@/api/wardrobe'
 import type { ClothesExtractFromImageParams } from '@/api/wardrobe'
-import { uploadImage, uploadImageToTemp } from '@/api'
+import { uploadFileToOSS, uploadTempFileToOSS } from '@/utils/ossUpload'
 import ClothesExtractResultItem from '@/components/Clothes/ClothesExtractResultItem.vue'
 import {
   CLOTHES_EXTRACT_MAX_IMAGES,
@@ -105,7 +105,7 @@ const collectPublicUrls = async (): Promise<string[]> => {
   const urls: string[] = []
   for (const img of images) {
     if (img.file) {
-      const uploaded = await uploadImageToTemp(img.file)
+      const uploaded = await uploadTempFileToOSS(img.file)
       const publicUrl = toPublicImageUrl(uploaded.file_url)
       if (!publicUrl) throw new Error('图片上传后未获得公网地址')
       urls.push(publicUrl)
@@ -220,7 +220,7 @@ const fillItem = async (draft: ClothesExtractDraft) => {
 }
 
 const uploadCoverFile = async (file: File) => {
-  const uploaded = await uploadImage(file)
+  const uploaded = await uploadFileToOSS(file)
   return uploaded.file_url
 }
 

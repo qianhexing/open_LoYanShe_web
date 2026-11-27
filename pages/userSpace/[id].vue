@@ -84,7 +84,7 @@
                   </div>
                   <span
                     v-if="userInfo.level"
-                    class="absolute -bottom-1 -right-1 z-20 px-2 py-0.5 rounded-full text-[10px] font-bold text-white bg-gradient-to-r from-pink-500 to-purple-500 shadow"
+                    class="absolute -bottom-1 -right-1 z-20 px-2 py-0.5 rounded-full text-[10px] font-bold text-white bg-qhx-primary shadow"
                   >
                     Lv.{{ userInfo.level }}
                   </span>
@@ -240,18 +240,18 @@
             <QhxTabs :tabs="spaceTabs" :need_swipe="false" class="bg-transparent">
               <QhxTabPanel :index="0">
                 <template #default="{ isActive }">
-                  <!-- 帖子列表 -->
-                  <div v-show="isActive" ref="postsListRef" class="space-tab-panel mt-4 space-y-4">
+                  <!-- 帖子列表（对齐 iOS CommunityPostCard） -->
+                  <div v-show="isActive" ref="postsListRef" class="space-tab-panel mt-3 space-y-2.5 px-0.5">
                     <div v-if="postsLoading" class="flex justify-center py-12">
                       <div class="w-8 h-8 border-2 border-pink-200 border-t-pink-500 rounded-full animate-spin"></div>
                     </div>
-                    <div v-else-if="postList.length > 0" class="space-y-4">
+                    <div v-else-if="postList.length > 0" class="space-y-2.5">
                       <div
                         v-for="post in postList"
                         :key="post.community_id"
-                        class="post-reveal bg-white/70 dark:bg-gray-800/70 backdrop-blur-md rounded-2xl overflow-hidden shadow-lg border border-white/50 dark:border-gray-700"
+                        class="post-reveal"
                       >
-                        <CommunityItem :item="post" :size="'big'" />
+                        <SpacePostCard :item="post" :hide-user="true" />
                       </div>
                       <div v-if="hasMorePosts" class="flex justify-center py-4">
                         <button
@@ -273,7 +273,7 @@
               <QhxTabPanel :index="1">
                 <template #default="{ isActive }">
                   <!-- 衣柜列表 -->
-                  <div v-show="isActive" class="space-tab-panel mt-4">
+                  <div v-show="isActive" class="space-tab-panel mt-3">
                     <QhxWaterList
                       v-if="layoutReady && isActive"
                       :fetch-data="async (page, pageSize) => {
@@ -307,38 +307,13 @@
                       :enable-load-more="true"
                     >
                       <template #default="{ item, debouncedApplyLayout }">
-                        <div class="px-2 pb-4">
-                          <div class="relative bg-white/70 dark:bg-gray-800/70 backdrop-blur-md rounded-2xl overflow-hidden shadow-lg border border-white/50 dark:border-gray-700 p-2 transition-transform duration-300 hover:-translate-y-1">
-                            <template v-if="!isCurrentUser && (item.is_private === 1 || item.password)">
-                              <!-- 隐私衣柜：点击弹出密码弹窗；封面加载后触发瀑布流重算（WaterList 内已 debounce） -->
-                              <div
-                                class="relative cursor-pointer"
-                                @click="openWardrobePasswordModal(item, $event)"
-                              >
-                                <img
-                                  :src="`${BASE_IMG}${item.wardrobe_cover || 'static/plan_cover/default.jpg'}`"
-                                  :alt="item.wardrobe_name"
-                                  class="w-full rounded-[10px] border border-gray-200 dark:border-gray-600 my-2 opacity-60"
-                                  loading="lazy"
-                                  @load="debouncedApplyLayout"
-                                />
-                                <div class="absolute inset-0 flex flex-col items-center justify-center bg-gray-900/50 dark:bg-gray-900/60 rounded-[10px]">
-                                  <UIcon name="i-heroicons-lock-closed" class="w-10 h-10 text-white/95 mb-1" />
-                                  <span class="text-xs text-white/95">{{ $t('user.userSpace.private_wardrobe') }}</span>
-                                </div>
-                                <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 truncate w-full">
-                                  {{ item.wardrobe_name }}
-                                </h3>
-                              </div>
-                            </template>
-                            <WardrobeItem
-                              v-else
-                              :item="item"
-                              :size="'big'"
-                              :need-jump="true"
-                              @image-load="debouncedApplyLayout"
-                            />
-                          </div>
+                        <div class="px-1.5 pb-3">
+                          <SpaceWardrobeCard
+                            :item="item"
+                            :locked="!isCurrentUser && (item.is_private === 1 || !!item.password)"
+                            @image-load="debouncedApplyLayout"
+                            @open-locked="openWardrobePasswordModal(item, $event)"
+                          />
                         </div>
                       </template>
                       <template #empty>
@@ -353,40 +328,40 @@
               </QhxTabPanel>
               <QhxTabPanel v-if="showAchieveTab" :index="2">
                 <template #default="{ isActive }">
-                  <div v-show="isActive" ref="achieveListRef" class="space-tab-panel mt-4 space-y-4">
+                  <div v-show="isActive" ref="achieveListRef" class="space-tab-panel mt-3 space-y-2.5 px-0.5">
                     <div v-if="achievementStatsLoading" class="flex justify-center py-8">
                       <div class="w-8 h-8 border-2 border-pink-200 border-t-pink-500 rounded-full animate-spin" />
                     </div>
                     <div
                       v-else-if="achievementStats"
-                      class="rounded-2xl border border-white/50 dark:border-gray-700 bg-white/70 dark:bg-gray-800/70 backdrop-blur-md p-4 shadow-lg"
+                      class="rounded-[20px] border border-black/[0.06] bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:border-white/10 dark:bg-[#2c2c2e] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
                     >
-                      <div class="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3 flex items-center gap-2">
+                      <div class="mb-3 flex items-center gap-2 text-sm font-semibold text-black/80 dark:text-white/95">
                         <span>✨</span>
                         {{ $t('user.userSpace.achieve_progress') }}
                       </div>
                       <div class="grid grid-cols-2 gap-3 text-center">
                         <div>
-                          <div class="text-lg font-bold text-pink-600 dark:text-pink-300">
+                          <div class="text-lg font-bold text-[#faa2ae]">
                             {{ achievementStats.points }}
                           </div>
-                          <div class="text-xs text-gray-500 dark:text-gray-400">{{ $t('user.userSpace.achieve_points') }}</div>
+                          <div class="text-xs text-black/45 dark:text-white/55">{{ $t('user.userSpace.achieve_points') }}</div>
                         </div>
                         <div>
-                          <div class="text-lg font-bold text-gray-800 dark:text-gray-100">
-                            {{ achievementStats.achieved_count }}<span class="text-gray-400">/</span>{{ achievementStats.total_count }}
+                          <div class="text-lg font-bold text-black/80 dark:text-white/95">
+                            {{ achievementStats.achieved_count }}<span class="text-black/30 dark:text-white/40">/</span>{{ achievementStats.total_count }}
                           </div>
-                          <div class="text-xs text-gray-500 dark:text-gray-400">{{ $t('user.userSpace.achieve_earned') }}</div>
+                          <div class="text-xs text-black/45 dark:text-white/55">{{ $t('user.userSpace.achieve_earned') }}</div>
                         </div>
                         <div class="col-span-2">
-                          <div class="h-2 rounded-full bg-gray-200 dark:bg-gray-600 overflow-hidden">
+                          <div class="h-2 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
                             <div
                               ref="achieveProgressBar"
-                              class="h-full bg-gradient-to-r from-pink-500 to-purple-500 dark:from-pink-400 dark:to-purple-400 rounded-full"
+                              class="h-full rounded-full bg-[#faa2ae]"
                               :style="{ width: `${achievementStats.progress}%` }"
                             />
                           </div>
-                          <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 text-center">
+                          <div class="mt-1 text-center text-xs text-black/45 dark:text-white/55">
                             {{ $t('user.userSpace.achieve_percent_done', { n: achievementStats.progress }) }}
                           </div>
                         </div>
@@ -395,20 +370,20 @@
                     <div v-if="achieveAlbumsLoading" class="flex justify-center py-12">
                       <div class="w-8 h-8 border-2 border-pink-200 border-t-pink-500 rounded-full animate-spin" />
                     </div>
-                    <div v-else-if="achieveAlbumList.length > 0" class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    <div v-else-if="achieveAlbumList.length > 0" class="grid grid-cols-2 gap-2.5 md:grid-cols-3">
                       <div
                         v-for="item in achieveAlbumList"
                         :key="item.album_id"
-                        class="album-reveal cursor-pointer rounded-2xl overflow-hidden border border-white/50 dark:border-gray-700 bg-white/70 dark:bg-gray-800/70 shadow-lg hover:-translate-y-1 transition-transform duration-300"
+                        class="album-reveal cursor-pointer overflow-hidden rounded-[20px] border border-black/[0.06] bg-white shadow-[0_2px_8px_rgba(0,0,0,0.06)] transition-transform duration-300 hover:-translate-y-0.5 dark:border-white/10 dark:bg-[#2c2c2e] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
                         @click="goUserSpaceAlbumDetail(item)"
                       >
                         <img
                           :src="`${BASE_IMG}${item.album_cover || 'static/plan_cover/default.jpg'}`"
                           :alt="item.album_title"
-                          class="w-full aspect-[4/3] object-cover"
+                          class="aspect-[4/3] w-full object-cover"
                           loading="lazy"
                         />
-                        <div class="p-2 text-sm font-medium text-gray-800 dark:text-gray-100 truncate">
+                        <div class="truncate px-3 py-2.5 text-[13px] font-semibold text-black/80 dark:text-white/95">
                           {{ item.album_title }}
                         </div>
                       </div>
@@ -736,7 +711,8 @@ import type QrcodeListType from '@/components/qrcode/QrcodeList.vue'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { useUserStore } from '@/stores/user'
 import type { User, Community, UserDeco, Wardrobe, Album, Scene } from '@/types/api'
-import WardrobeItem from '@/components/Wardrobe/WardrobeItem.vue'
+import SpacePostCard from '@/components/userSpace/SpacePostCard.vue'
+import SpaceWardrobeCard from '@/components/userSpace/SpaceWardrobeCard.vue'
 import UserCollectBtn from '@/components/user/CollectBtn.vue'
 import SceneChoose from '@/components/scene/SceneChoose.vue'
 import {
@@ -2114,8 +2090,8 @@ useHead({
   font-size: 0.625rem;
   font-weight: 700;
   color: #fff;
-  background: linear-gradient(135deg, #ff9eb5 0%, #a855f7 100%);
-  box-shadow: 0 2px 8px rgba(236, 72, 153, 0.35);
+  background: var(--primary-color, #FF9EB5);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primary-color, #FF9EB5) 35%, transparent);
 }
 
 .career-stats-intro__line {
@@ -2336,10 +2312,8 @@ useHead({
 .career-stats-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #ff9eb5 0%, #a855f7 50%, #f472b6 100%);
-  background-size: 200% 100%;
+  background: var(--primary-color, #FF9EB5);
   transition: width 0.55s cubic-bezier(0.4, 0, 0.2, 1);
-  animation: career-progress-shimmer 2.8s ease-in-out infinite;
 }
 
 .career-stats-footer {
@@ -2409,12 +2383,4 @@ useHead({
   }
 }
 
-@keyframes career-progress-shimmer {
-  0%, 100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
 </style>

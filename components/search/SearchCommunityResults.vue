@@ -42,29 +42,31 @@ function highlightText(raw: string): string {
   return html
 }
 
-function normalizeImages(item: Community): Array<{
-  src: string
-  videoSrc?: string
-  isLive: boolean
-}> {
-  const fromContent = item.content
-    ? formatRich(item.content).image.map((img) => {
-        const path = normalizeRawImgPath(img)
-        return { src: path, isLive: false as const }
-      })
-    : []
-  const fromImgList = parseCommunityImgList(item.img_list).map((m) => ({
-    src: m.displayPath,
-    videoSrc: m.videoPath,
-    isLive: m.kind === 'live',
-  }))
-  return [...fromContent, ...fromImgList]
+function coverOf(item: Community): { src: string; isLive: boolean } | null {
+  const fromImgList = parseCommunityImgList(item.img_list)
+  if (fromImgList.length) {
+    const first = fromImgList[0]
+    return {
+      src: withOssImageProcess(first.displayPath, 'image/quality,q_80/resize,w_480'),
+      isLive: first.kind === 'live',
+    }
+  }
+  if (item.content) {
+    const images = formatRich(item.content).image
+    if (images[0]) {
+      return {
+        src: withOssImageProcess(normalizeRawImgPath(images[0]), 'image/quality,q_80/resize,w_480'),
+        isLive: false,
+      }
+    }
+  }
+  return null
 }
 
-function contentPreview(item: Community): string {
-  if (!item.content) return ''
-  // 仅取纯文本预览；highlightText 会再剥残片标签并转义
-  return formatRich(item.content).text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+function titleOf(item: Community): string {
+  if (item.title?.trim()) return item.title.trim()
+  if (!item.content) return '无标题笔记'
+  return formatRich(item.content).text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || '无标题笔记'
 }
 
 function openDetail(id: number) {
@@ -74,127 +76,126 @@ function openDetail(id: number) {
 function openUser(userId?: number) {
   openUserSpaceTab(userId)
 }
+
+const cards = computed(() =>
+  props.items.map((item) => ({
+    item,
+    cover: coverOf(item),
+    titleHtml: highlightText(titleOf(item)),
+  })),
+)
 </script>
 
 <template>
-  <ul v-if="items.length" class="space-y-3">
-    <li
-      v-for="item in items"
-      :key="item.community_id"
-      class="search-card rounded-2xl border border-gray-200/80 bg-white p-4 shadow-sm transition hover:border-qhx-primary/35 hover:shadow-md dark:border-gray-700/80 dark:bg-gray-900/90"
+  <div v-if="cards.length" class="xhs-waterfall">
+    <article
+      v-for="card in cards"
+      :key="card.item.community_id"
+      class="xhs-card group"
+      @click="openDetail(card.item.community_id)"
     >
-      <div
-        v-if="item.user"
-        class="mb-3 flex cursor-pointer items-center gap-3"
-        @click="openUser(item.user?.user_id)"
-      >
-        <img
-          v-if="item.user.user_face"
-          :src="`${BASE_IMG}${item.user.user_face}?x-oss-process=image/quality,q_80/resize,w_80,h_80`"
-          :alt="item.user.user_name"
-          class="h-10 w-10 rounded-full object-cover ring-2 ring-white dark:ring-gray-800"
-          loading="lazy"
-        />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <span class="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
-              {{ item.user.user_name }}
-            </span>
-            <span
-              v-if="item.user.level != null"
-              class="rounded-md bg-qhx-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-qhx-primary"
-            >
-              LV{{ item.user.level }}
-            </span>
-          </div>
-          <div class="mt-0.5 flex items-center gap-3 text-[11px] text-gray-500 dark:text-gray-400">
-            <span v-if="item.times_count != null">{{ item.times_count }} 浏览</span>
-            <span v-if="item.date">{{ item.date.slice(0, 10) }}</span>
-          </div>
-        </div>
-      </div>
-
-      <button type="button" class="w-full text-left" @click="openDetail(item.community_id)">
-        <div class="mb-2 flex flex-wrap items-center gap-1.5">
-          <span
-            v-if="item.sort && item.sort !== 0"
-            class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-          >
-            置顶
-          </span>
-          <span
-            v-if="item.boutique && item.boutique !== 0"
-            class="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
-          >
-            精
-          </span>
-          <span
-            v-if="item.type"
-            class="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
-          >
-            {{ item.type }}
-          </span>
-        </div>
-
-        <h3
-          v-if="item.title"
-          class="mb-2 line-clamp-2 text-base font-semibold leading-snug text-gray-900 dark:text-gray-100"
-          v-html="highlightText(item.title)"
-        />
-
-        <div
-          v-if="contentPreview(item)"
-          class="community-preview line-clamp-3 text-sm leading-relaxed text-gray-600 dark:text-gray-300"
-          v-html="highlightText(contentPreview(item))"
-        />
-      </button>
-
-      <div
-        v-if="normalizeImages(item).length"
-        class="mt-3 grid grid-cols-3 gap-1.5 sm:grid-cols-4"
-      >
-        <div
-          v-for="(img, index) in normalizeImages(item).slice(0, 9)"
-          :key="`${item.community_id}-${index}`"
-          class="relative aspect-square overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
-          @click="openDetail(item.community_id)"
-        >
+      <div class="xhs-cover relative overflow-hidden bg-gray-100 dark:bg-gray-800">
+        <template v-if="card.cover">
           <img
-            :src="`${BASE_IMG}${withOssImageProcess(img.src, 'image/quality,q_80/resize,w_200,h_200')}`"
+            :src="`${BASE_IMG}${card.cover.src}`"
             alt=""
-            class="h-full w-full cursor-pointer object-cover"
+            class="block w-full object-cover transition duration-300 group-active:scale-[1.02]"
             loading="lazy"
           />
           <span
-            v-if="img.isLive"
-            class="pointer-events-none absolute left-1 top-1 z-[1] rounded px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"
+            v-if="card.cover.isLive"
+            class="pointer-events-none absolute left-1.5 top-1.5 rounded px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"
             style="background: rgba(0, 0, 0, 0.55)"
-            aria-hidden="true"
           >
             LIVE
           </span>
-          <div
-            v-if="index === 8 && normalizeImages(item).length > 9"
-            class="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white"
+        </template>
+        <div
+          v-else
+          class="flex aspect-[3/4] w-full items-center justify-center px-3 text-center text-xs text-gray-400"
+        >
+          暂无封面
+        </div>
+        <span
+          v-if="card.item.boutique && card.item.boutique !== 0"
+          class="absolute right-1.5 top-1.5 rounded bg-rose-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-white"
+        >
+          精选
+        </span>
+      </div>
+
+      <div class="px-2 pb-2.5 pt-2">
+        <h3
+          class="line-clamp-2 text-[13px] font-medium leading-snug text-gray-900 dark:text-gray-100"
+          v-html="card.titleHtml"
+        />
+
+        <div class="mt-2 flex items-center gap-1.5">
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-1.5"
+            @click.stop="openUser(card.item.user?.user_id)"
           >
-            +{{ normalizeImages(item).length - 9 }}
-          </div>
+            <img
+              v-if="card.item.user?.user_face"
+              :src="`${BASE_IMG}${card.item.user.user_face}?x-oss-process=image/quality,q_80/resize,w_64,h_64`"
+              :alt="card.item.user.user_name"
+              class="h-5 w-5 shrink-0 rounded-full object-cover"
+              loading="lazy"
+            />
+            <span
+              v-else
+              class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-200 text-[10px] text-gray-500 dark:bg-gray-700"
+            >
+              {{ (card.item.user?.user_name || '?').slice(0, 1) }}
+            </span>
+            <span class="truncate text-[11px] text-gray-500 dark:text-gray-400">
+              {{ card.item.user?.user_name || '匿名用户' }}
+            </span>
+          </button>
+          <span
+            v-if="card.item.good_count != null || card.item.times_count != null"
+            class="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-gray-400"
+          >
+            <UIcon name="i-heroicons-heart" class="h-3.5 w-3.5" />
+            {{ card.item.good_count ?? card.item.times_count ?? 0 }}
+          </span>
         </div>
       </div>
-    </li>
-  </ul>
+    </article>
+  </div>
 </template>
 
 <style scoped>
+.xhs-waterfall {
+  column-count: 2;
+  column-gap: 0.625rem;
+}
+
+@media (min-width: 768px) {
+  .xhs-waterfall {
+    column-count: 3;
+    column-gap: 0.75rem;
+  }
+}
+
+.xhs-card {
+  break-inside: avoid;
+  margin-bottom: 0.625rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #fff;
+  cursor: pointer;
+}
+
+.dark .xhs-card {
+  background: rgb(17 24 39 / 0.92);
+}
+
 :deep(.search-highlight) {
   background: color-mix(in srgb, var(--qhx-primary, #c76b98) 18%, transparent);
   color: var(--qhx-primary, #c76b98);
   border-radius: 0.2rem;
   padding: 0 0.15rem;
-}
-
-.community-preview :deep(p),
-.community-preview :deep(div) {
-  display: inline;
 }
 </style>

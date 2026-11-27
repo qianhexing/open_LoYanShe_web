@@ -106,7 +106,12 @@ const emit = defineEmits<{
    * 子评论上点「回复」：item 为被回复条；meta 含 reply_to=user_id 与完整 user 供上级 / 弹窗使用
    */
   reply: [item: Comment, event?: MouseEvent, meta?: CommentSubReplyMeta]
+  report: [item: Comment, event?: MouseEvent]
 }>()
+
+const onReportReply = (item: Comment, e?: MouseEvent) => {
+  emit('report', item, e)
+}
 
 const onReplyInSubList = (sub: Comment, e?: MouseEvent) => {
   const uid = sub.user?.user_id
@@ -204,6 +209,7 @@ watch(
           "
           @reply="onReplyInSubList"
           @delete="onDeleteReply"
+          @report="onReportReply"
         />
       </div>
     </div>

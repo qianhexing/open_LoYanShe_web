@@ -267,6 +267,13 @@ useHead({
         </h1>
         <h1 v-else class="min-w-0 flex-1 text-lg font-bold text-gray-400 md:text-xl">相册详情</h1>
       </div>
+      <p
+        v-if="info?.is_delisted"
+        class="mt-1 flex items-center gap-1 text-[11px] text-slate-500"
+      >
+        <UIcon name="i-heroicons-archive-box-x-mark" class="h-3.5 w-3.5 shrink-0" />
+        原作者已下架，你仍可继续查看与打卡
+      </p>
     </header>
 
     <!-- 可滚动内容区 -->
@@ -312,6 +319,21 @@ useHead({
         v-if="showActionBar"
         class="album-action-bar mx-auto mb-2 flex w-full max-w-xs flex-wrap items-center justify-start gap-1 rounded-xl bg-white/90 px-2 py-2 shadow-sm ring-1 ring-gray-100"
       >
+        <QhxJellyButton v-if="dialIndex === 0 && info && Number(info.allow_score) === 1">
+          <div
+            class="flex h-[46px] cursor-pointer flex-col items-center justify-center px-1"
+            @click="navigateTo(`/album/score/${id}`)"
+          >
+            <div
+              class="m-[3px] flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-white"
+            >
+              <UIcon name="i-heroicons-star-solid" class="text-base" />
+            </div>
+            <div class="text-[10px] text-gray-600">
+              打分
+            </div>
+          </div>
+        </QhxJellyButton>
         <QhxJellyButton v-if="dialIndex === 0 && info">
           <div
             class="flex h-[46px] cursor-pointer flex-col items-center justify-center px-1"
@@ -407,9 +429,9 @@ useHead({
       </div>
     </section>
 
-    <!-- 底部固定：仪表盘拨盘 -->
+    <!-- 底部固定：仪表盘拨盘（透明底，不盖住上方内容） -->
     <section
-      class="album-dial-section z-10 shrink-0 rounded-t-2xl border-t border-white/50 bg-white/55 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_32px_rgba(0,0,0,0.06)] backdrop-blur-xl md:px-6"
+      class="album-dial-section z-10 shrink-0 bg-transparent px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 md:px-6"
     >
       <div v-if="listLoading || !info" class="flex items-center justify-center py-4">
         <UIcon name="i-heroicons-arrow-path" class="h-5 w-5 animate-spin text-gray-400" />
@@ -442,6 +464,8 @@ useHead({
 
 .album-dial-section {
   min-height: 0;
+  /* 不再用磨砂白底矩形盖住半圆上方的内容区 */
+  background: transparent;
 }
 
 .album-detail-enter-active,

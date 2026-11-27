@@ -1,7 +1,16 @@
 <!-- 选择帖子组件 -->
 <template>
-  <QhxModal v-model="show" :trigger-position="clickPosition" @close="handleClose">
-    <div class="w-[95vw] max-w-3xl h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl">
+  <QhxModal
+    v-model="show"
+    :trigger-position="clickPosition"
+    :bottom-inset="tabBarInsetPx"
+    @close="handleClose"
+    @after-leave="onModalAfterLeave"
+  >
+    <div
+      class="w-[95vw] max-w-3xl h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl"
+      :style="modalPanelStyle"
+    >
       <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-pink-50 to-purple-50 dark:from-gray-800 dark:to-gray-800 flex-shrink-0">
         <div class="text-lg font-semibold text-gray-800 dark:text-gray-100">
           {{ title }}
@@ -98,6 +107,7 @@ import { getCommunityList } from '@/api/community'
 import type { Community } from '@/types/api'
 import { firstCommunityDisplayPath, toAbsoluteMediaUrl } from '@/utils/communityLiveMedia'
 import { useUserStore } from '@/stores/user'
+import { useConfigStore } from '@/stores/config'
 
 const props = withDefaults(
   defineProps<{
@@ -122,6 +132,17 @@ const props = withDefaults(
 )
 
 const userStore = useUserStore()
+const configStore = useConfigStore()
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { maxHeight: `calc(90dvh - ${tabBarInsetPx.value}px)` }
+    : undefined,
+)
 /** 实际请求用的 user_id：onlyMine 时用当前用户，否则用传入的 user_id */
 const effectiveUserId = computed(() => {
   if (props.onlyMine && userStore.user?.user_id != null) {
@@ -149,9 +170,24 @@ function getFirstImg(item: Community): string {
   return rel ? toAbsoluteMediaUrl(rel) : ''
 }
 
+let initAfterLeaveTimer: ReturnType<typeof setTimeout> | null = null
+
 function closeModel() {
   show.value = false
-  init()
+  // 勿在 leave 动画期间清空插槽 DOM，否则 Safari 易报 parentNode 空引用
+  if (initAfterLeaveTimer) clearTimeout(initAfterLeaveTimer)
+  initAfterLeaveTimer = setTimeout(() => {
+    initAfterLeaveTimer = null
+    if (!show.value) init()
+  }, 280)
+}
+
+function onModalAfterLeave() {
+  if (initAfterLeaveTimer) {
+    clearTimeout(initAfterLeaveTimer)
+    initAfterLeaveTimer = null
+  }
+  if (!show.value) init()
 }
 
 function handleClose() {

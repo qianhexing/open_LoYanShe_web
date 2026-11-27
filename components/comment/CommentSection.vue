@@ -2,6 +2,7 @@
 import { computed, reactive, inject, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import type { Comment } from '@/types/api'
 import { deleteComment, getCommentList } from '@/api/comment'
+import { ReportPkType } from '@/api/report'
 import { buildGardenFlowerMeta } from '@/utils/gardenPlants'
 import {
   communityCommentSectionRefreshKey,
@@ -9,7 +10,9 @@ import {
 } from '@/composables/communityCommentSection'
 import { storeToRefs } from 'pinia'
 import { useCommentUiStore } from '@/stores/commentUi'
+import { showToast } from '@/utils/qhxToast'
 import QhxModal from '@/components/Qhx/Modal.vue'
+import ReportModal from '@/components/report/ReportModal.vue'
 
 interface DailyFilterList {
   unlimited?: boolean
@@ -291,17 +294,38 @@ const deleteMainLoading = ref(false)
 
 const onDeleteMainComment = (item: Comment, e?: MouseEvent) => {
   if (!user.token) {
-    useToast().add({
-      title: t('common.please_login'),
-      icon: 'i-heroicons-exclamation-circle',
-      color: 'red',
-    })
+    showToast({ title: t('common.please_login'), color: 'red' })
     return
   }
   pendingDeleteMain.value = item
   deleteMainModalTrigger.value =
     e && import.meta.client ? { x: e.clientX, y: e.clientY } : undefined
   showDeleteMainModal.value = true
+}
+
+const reportModalOpen = ref(false)
+const reportModalTrigger = ref<{ x: number; y: number } | undefined>(undefined)
+const reportTargetId = ref(0)
+
+const onReportComment = (item: Comment, e?: MouseEvent) => {
+  if (!user.token) {
+    showToast({ title: t('common.please_login'), color: 'red' })
+    void navigateTo('/login')
+    return
+  }
+  const cid = Number(item.comment_id || item.id)
+  if (!Number.isFinite(cid) || cid <= 0) {
+    showToast({ title: t('report.invalid_target'), color: 'red' })
+    return
+  }
+  reportTargetId.value = cid
+  reportModalTrigger.value =
+    e && import.meta.client ? { x: e.clientX, y: e.clientY } : undefined
+  reportModalOpen.value = true
+}
+
+const onReportSuccess = () => {
+  // 举报不强制刷新列表；阈值下架由后端处理，下次加载自然消失
 }
 
 const closeDeleteMainModal = () => {
@@ -431,6 +455,7 @@ onUnmounted(() => {
         "
         @reply="reply"
         @delete="onDeleteMainComment"
+        @report="onReportComment"
         :item="pinnedComment"
         :is-new-highlight="
           pinnedUrlHighlightActive ||
@@ -449,6 +474,7 @@ onUnmounted(() => {
               pinnedMainCommentId != null ? (replyRefreshNonce[pinnedMainCommentId] ?? 0) : 0
             "
             @reply-deleted="onReplyDeletedFromThread"
+            @report="onReportComment"
             @reply="
               (sub, e, meta) => {
                 sub.comment_id = sub.id
@@ -473,6 +499,7 @@ onUnmounted(() => {
             @show-reply="setMainCommentExpanded(item.comment_id, true)"
             @reply="reply"
             @delete="onDeleteMainComment"
+            @report="onReportComment"
             :item="item"
             :is-new-highlight="commentMatchesHighlightId(item, newCommentHighlightId)"
           />
@@ -487,6 +514,7 @@ onUnmounted(() => {
                 :comment_id="item.comment_id"
                 :refresh-nonce="replyRefreshNonce[item.comment_id] ?? 0"
                 @reply-deleted="onReplyDeletedFromThread"
+                @report="onReportComment"
                 @reply="
                   (sub, e, meta) => {
                     sub.comment_id = sub.id
@@ -515,20 +543,32 @@ onUnmounted(() => {
           <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">{{ t('comment.confirm_title') }}</h3>
           <p class="text-gray-600 dark:text-gray-300 mb-6">{{ t('comment.confirm_delete') }}</p>
           <div class="flex gap-3 justify-end">
-            <UButton color="gray" variant="ghost" class="px-4" @click="closeDeleteMainModal">
+            <button
+              type="button"
+              class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+              @click="closeDeleteMainModal"
+            >
               {{ t('common.cancel') }}
-            </UButton>
-            <UButton
-              color="red"
-              class="px-4"
-              :loading="deleteMainLoading"
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+              :disabled="deleteMainLoading"
               @click="confirmDeleteMainComment"
             >
-              {{ t('comment.confirm_delete_btn') }}
-            </UButton>
+              {{ deleteMainLoading ? t('comment.deleting') : t('comment.confirm_delete_btn') }}
+            </button>
           </div>
         </div>
       </QhxModal>
+
+      <ReportModal
+        v-model="reportModalOpen"
+        :pk-id="reportTargetId"
+        :pk-type="ReportPkType.Comment"
+        :trigger-position="reportModalTrigger"
+        @success="onReportSuccess"
+      />
     </div>
     <template #fallback>
       <div

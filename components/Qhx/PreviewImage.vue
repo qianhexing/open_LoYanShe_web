@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LaxianItem } from '@/types/api'
 import {
-  isHtml5PlusWebView,
+  isAlbumSaveAppShell,
   useSaveNetworkImageToAlbum,
 } from '@/composables/useSaveNetworkImageToAlbum'
 import {
@@ -49,7 +49,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const toast = useToast()
 const { saving: savingImage, saveImage } = useSaveNetworkImageToAlbum()
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const menuVisible = ref(false)
 const menuPos = ref({ x: 0, y: 0 })
@@ -333,16 +333,15 @@ watch(menuVisible, (open) => {
   <slot />
 
   <ClientOnly>
-    <Teleport to="body">
+    <!-- 关闭时不挂空 Teleport，减少详情页多图首屏 Teleport 风暴 -->
+    <Teleport v-if="menuVisible" to="body">
       <div
-        v-if="menuVisible"
         ref="menuBackdropRef"
         class="preview-image-menu-backdrop fixed inset-0 z-[340]"
         @click="closeMenu"
         @contextmenu.prevent="closeMenu"
       />
       <div
-        v-if="menuVisible"
         class="preview-image-menu fixed z-[341] min-w-[168px] overflow-hidden rounded-xl shadow-xl"
         :style="menuStyle"
         role="menu"

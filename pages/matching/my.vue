@@ -31,14 +31,23 @@ import type MatchingChoose from '@/components/matching/MatchingChoose.vue'
 import QhxModal from '@/components/Qhx/Modal.vue'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { openMatchingDetailTab } from '@/composables/useLibraryDetailNavigation'
-import { navigateBackInShell } from '@/utils/nativeShell'
+import {
+  navigateBackInShell,
+  needsNativeBackSlot as checkNativeBackSlot,
+} from '@/utils/nativeShell'
 import { useCommunityDetailTheme } from '@/composables/useCommunityDetailTheme'
+
+/** iOS / Android 原生自带返回：隐藏 H5 返回按钮外观，保留占位 */
+const hideBackBtnVisual = computed(() => checkNativeBackSlot())
 
 /** 与 defineAsyncComponent 共用同一 import，便于 await 预加载后再打开 */
 const loadMatchingAddEdit = () => import('@/components/matching/MatchingAddEdit.vue')
 const loadMatchingChoose = () => import('@/components/matching/MatchingChoose.vue')
 const MatchingAddEditAsync = defineAsyncComponent(loadMatchingAddEdit)
 const MatchingChooseAsync = defineAsyncComponent(loadMatchingChoose)
+const MatchingJournalCalendar = defineAsyncComponent(
+  () => import('@/components/matching/MatchingJournalCalendar.vue'),
+)
 
 /** 挂载异步子组件并等到 ref 可用，避免首点只加载、第二次才弹出 */
 async function waitForMountedRef<T>(options: {
@@ -123,6 +132,9 @@ const addingToFolder = ref(false)
 const showPickFolderModal = ref(false)
 const pickingFolder = ref(false)
 
+/** 搭配日历：仅日格，懒挂载 MatchingJournalCalendar */
+const calendarMode = ref(false)
+
 /** 对齐衣柜：编辑 / 多选 / 排序（互斥；排序仅搭配夹） */
 const editMode = ref(false)
 const selectMode = ref(false)
@@ -196,6 +208,7 @@ const contentTitle = computed(() => {
 })
 
 function goBack() {
+  if (hideBackBtnVisual.value) return
   if (navigateBackInShell()) return
   if (import.meta.client && window.history.length > 1) {
     router.back()
@@ -271,9 +284,28 @@ function selectFolder(item: Compilations) {
   clearSelection()
 }
 
+const enterCalendarMode = () => {
+  if (calendarMode.value) return
+  editMode.value = false
+  selectMode.value = false
+  exitSortMode()
+  clearSelection()
+  calendarMode.value = true
+}
+
+const exitCalendarMode = () => {
+  calendarMode.value = false
+}
+
+const toggleCalendarMode = () => {
+  if (calendarMode.value) exitCalendarMode()
+  else enterCalendarMode()
+}
+
 const toggleEditMode = () => {
   editMode.value = !editMode.value
   if (editMode.value) {
+    calendarMode.value = false
     selectMode.value = false
     exitSortMode()
     clearSelection()
@@ -283,6 +315,7 @@ const toggleEditMode = () => {
 const toggleSelectMode = () => {
   selectMode.value = !selectMode.value
   if (selectMode.value) {
+    calendarMode.value = false
     editMode.value = false
     exitSortMode()
   } else {
@@ -297,6 +330,7 @@ const toggleSortMode = async () => {
     exitSortMode()
     return
   }
+  calendarMode.value = false
   editMode.value = false
   selectMode.value = false
   clearSelection()
@@ -839,7 +873,7 @@ onMounted(() => {
     :style="pageStyle"
   >
     <div
-      v-if="customStyle"
+      v-if="pageBackgroundStyle.background"
       class="pointer-events-none fixed inset-0 z-0"
       :style="pageBackgroundStyle"
       aria-hidden="true"
@@ -856,6 +890,40 @@ onMounted(() => {
       class="relative w-full min-h-[100dvh]"
       :style="tabBarInsetPx > 0 ? { paddingBottom: `${tabBarInsetPx}px` } : undefined"
     >
+      <!-- 对齐衣柜时间轴：全屏日历时固定退出 -->
+      <Transition
+        enter-active-class="transition duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+        enter-from-class="opacity-0 -translate-x-3"
+        enter-to-class="opacity-100 translate-x-0"
+        leave-active-class="transition duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
+        leave-from-class="opacity-100 translate-x-0"
+        leave-to-class="opacity-0 -translate-x-3"
+      >
+        <button
+          v-if="calendarMode && userStore.user?.user_id"
+          type="button"
+          class="fixed left-3 z-[55] flex items-center gap-1.5 rounded-full px-3 py-2 text-sm shadow-lg backdrop-blur-md"
+          :class="[
+            !customStyle?.btnColor && 'bg-black/55 hover:bg-black/65',
+            !customStyle?.btnFontColor && 'text-white',
+          ]"
+          :style="{
+            top: `${(configStore.statusBarHeight || 0) + 10}px`,
+            ...customBtnStyle,
+          }"
+          @click="exitCalendarMode"
+        >
+          <UIcon name="material-symbols:close" class="text-[18px]" />
+          退出搭配日历
+        </button>
+      </Transition>
+
+      <!-- 列表壳：进日历时收起（对齐衣柜 timeline 的 0fr） -->
+      <div
+        class="grid w-full overflow-hidden transition-[grid-template-rows] duration-350 ease-[cubic-bezier(0.4,0,0.2,1)]"
+        :style="{ gridTemplateRows: calendarMode ? '0fr' : '1fr' }"
+      >
+        <div class="min-h-0 overflow-visible">
       <div class="rounded-2xl flex relative overflow-visible">
         <!-- 左侧：对齐衣柜侧栏 -->
         <div
@@ -866,12 +934,13 @@ onMounted(() => {
           ]"
         >
           <button
-            v-if="sidebarCollapsed"
+            v-if="!calendarMode && sidebarCollapsed"
             type="button"
             class="wardrobe-back-btn fixed z-[55] flex h-9 w-9 items-center justify-center rounded-full shadow-lg backdrop-blur-md"
             :class="[
               !customStyle?.btnColor && 'bg-black/55 hover:bg-black/65',
               !customStyle?.btnFontColor && 'text-white',
+              hideBackBtnVisual && 'invisible pointer-events-none',
             ]"
             :style="{
               top: `${(configStore.statusBarHeight || 0) + 10}px`,
@@ -879,6 +948,8 @@ onMounted(() => {
               ...customBtnStyle,
             }"
             aria-label="返回"
+            :aria-hidden="hideBackBtnVisual"
+            :tabindex="hideBackBtnVisual ? -1 : 0"
             @click="goBack"
           >
             <UIcon name="i-heroicons-arrow-left" class="text-[18px]" />
@@ -893,16 +964,22 @@ onMounted(() => {
               :style="{ height: `${configStore.statusBarHeight}px` }"
             />
 
-            <div class="relative z-20 flex justify-center px-2 pb-1.5 pt-1">
+            <div
+              v-if="!calendarMode"
+              class="relative z-20 flex justify-center px-2 pb-1.5 pt-1"
+            >
               <button
                 type="button"
                 class="wardrobe-back-btn flex h-9 w-9 items-center justify-center rounded-full shadow-lg backdrop-blur-md transition-opacity hover:opacity-90 active:scale-95"
                 :class="[
                   !customStyle?.btnColor && 'bg-black/55 hover:bg-black/65',
                   !customStyle?.btnFontColor && 'text-white',
+                  hideBackBtnVisual && 'invisible pointer-events-none',
                 ]"
                 :style="customBtnStyle"
                 aria-label="返回"
+                :aria-hidden="hideBackBtnVisual"
+                :tabindex="hideBackBtnVisual ? -1 : 0"
                 @click="goBack"
               >
                 <UIcon name="i-heroicons-arrow-left" class="text-[18px]" />
@@ -911,21 +988,35 @@ onMounted(() => {
 
             <div
               v-if="userStore.user?.user_id"
-              class="flex flex-col items-center py-2 gap-1.5 pt-0"
+              class="flex flex-col items-center gap-1.5 py-2 pt-0"
             >
               <QhxJellyButton>
                 <div
-                  class="h-[46px] text-center px-0.5 cursor-pointer"
+                  class="h-[46px] cursor-pointer px-0.5 text-center"
                   @click="openCreateFolder"
                 >
                   <div
-                    class="wardrobe-neu-tool-orb my-[3px] mx-auto rounded-[50%] h-[24px] w-[24px] flex items-center justify-center transition-colors duration-300"
+                    class="wardrobe-neu-tool-orb my-[3px] mx-auto flex h-[24px] w-[24px] items-center justify-center rounded-[50%] transition-colors duration-300"
                     :class="[!hasCustomBtnBg && 'bg-qhx-primary', !hasCustomBtnFont && 'text-white']"
                     :style="customBtnStyle"
                   >
                     <UIcon name="material-symbols:create-new-folder-outline" class="text-[16px]" />
                   </div>
                   <div class="text-xs text-qhx-text">新建</div>
+                </div>
+              </QhxJellyButton>
+              <QhxJellyButton>
+                <div
+                  class="h-[46px] cursor-pointer px-0.5 text-center"
+                  @click="enterCalendarMode"
+                >
+                  <div
+                    class="wardrobe-neu-tool-orb my-[3px] mx-auto flex h-[24px] w-[24px] items-center justify-center rounded-[50%] transition-colors duration-300"
+                    :class="[!hasCustomBtnBg && 'bg-qhx-info', !hasCustomBtnFont && 'text-white']"
+                  >
+                    <UIcon name="i-heroicons-calendar-days" class="text-[16px]" />
+                  </div>
+                  <div class="text-xs text-qhx-text">搭配日历</div>
                 </div>
               </QhxJellyButton>
             </div>
@@ -997,17 +1088,18 @@ onMounted(() => {
           </div>
         </div>
 
-        <button
-          type="button"
-          class="wardrobe-sidebar-toggle-hit fixed top-1/2 -translate-y-1/2 z-30"
-          :class="[
-            sidebarCollapsed ? 'is-collapsed' : 'is-expanded',
-            !sidebarTransitionEnabled && 'is-no-transition',
-          ]"
-          :title="sidebarCollapsed ? '展开列表' : '收起列表'"
-          :aria-label="sidebarCollapsed ? '展开列表' : '收起列表'"
-          @click="toggleSidebarCollapsed"
-        >
+          <button
+            v-if="!calendarMode"
+            type="button"
+            class="wardrobe-sidebar-toggle-hit fixed top-1/2 -translate-y-1/2 z-30"
+            :class="[
+              sidebarCollapsed ? 'is-collapsed' : 'is-expanded',
+              !sidebarTransitionEnabled && 'is-no-transition',
+            ]"
+            :title="sidebarCollapsed ? '展开列表' : '收起列表'"
+            :aria-label="sidebarCollapsed ? '展开列表' : '收起列表'"
+            @click="toggleSidebarCollapsed"
+          >
           <span class="wardrobe-collapse-toggle wardrobe-collapse-toggle--float-left pointer-events-none">
             <UIcon
               :name="sidebarCollapsed ? 'material-symbols:chevron-right' : 'material-symbols:chevron-left'"
@@ -1070,7 +1162,7 @@ onMounted(() => {
                   </div>
                 </div>
 
-                <!-- 工具条：搭配夹可批量添加/排序；列表暂不排序 -->
+                <!-- 工具条：夹操作 / 编辑多选搜索 -->
                 <div class="flex flex-wrap gap-1">
                   <QhxJellyButton v-if="currentFolder">
                     <div
@@ -1333,7 +1425,7 @@ onMounted(() => {
             </template>
 
             <QhxLoading
-              v-if="layoutReady && pageInitialized && userStore.user?.user_id"
+              v-if="layoutReady && pageInitialized && userStore.user?.user_id && !calendarMode"
               :loading="isLoading"
               :page="page"
               :total="total"
@@ -1344,14 +1436,32 @@ onMounted(() => {
           </div>
         </div>
       </div>
+        </div>
+      </div>
+
+      <!-- 搭配日历全屏层：对齐衣柜时间轴，不展示左侧列表 -->
+      <div
+        v-if="calendarMode && userStore.user?.user_id"
+        class="absolute inset-0 z-[25] flex min-h-[100dvh] flex-col overflow-x-hidden bg-[#fff0f3] dark:bg-[#2a1f22]"
+      >
+        <div
+          class="flex min-h-0 flex-1 flex-col overflow-hidden"
+          :style="{ paddingTop: `${(configStore.statusBarHeight || 0) + 52}px` }"
+        >
+          <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-8 pt-2 md:px-8 md:pb-12 md:pt-4 lg:px-10">
+            <MatchingJournalCalendar :user-id="userStore.user.user_id" />
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- 多选底部栏：对齐衣柜 -->
   <Transition name="select-bar">
     <div
-      v-if="selectMode"
-      class="wardrobe-neu-select-bar fixed bottom-0 left-0 right-0 z-50 flex flex-wrap items-center justify-center gap-2 px-3 py-3 bg-white/95 backdrop-blur-md safe-area-pb"
+      v-if="selectMode && !calendarMode"
+      class="wardrobe-neu-select-bar fixed bottom-0 left-0 right-0 z-50 flex flex-wrap items-center justify-center gap-2 px-3 py-3 bg-white/95 backdrop-blur-md"
+      :class="tabBarInsetPx > 0 ? 'pb-3' : 'safe-area-pb'"
       :style="tabBarInsetPx > 0 ? { bottom: `${tabBarInsetPx}px` } : undefined"
     >
       <!-- 仅「列表」：多选加入搭配夹 -->

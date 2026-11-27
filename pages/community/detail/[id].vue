@@ -6,7 +6,10 @@ definePageMeta({
 import type { Comment, Community, UserDeco } from '@/types/api'
 import { ContentI18nPkType } from '@/api/content_i18n'
 import { getCommunityDetail, deleteCommunity } from '@/api/community'
-import { useContentTranslate } from '@/composables/useContentTranslate'
+import { insertBlack, isBlack, BlackPkType } from '@/api/black_list'
+import { ReportPkType } from '@/api/report'
+import { showToast } from '@/utils/qhxToast'
+import { useContentI18nActions } from '@/composables/useContentTranslate'
 import { getBrowTimeOne, insertBrowTime } from '@/api/brow_time'
 import { getCommentList } from '@/api/comment'
 import { getUserDecoBadges } from '@/api/user'
@@ -48,6 +51,9 @@ const AchievementDecoConfigModal = defineAsyncComponent(
 const AchievementBadgePhysics = defineAsyncComponent(
   () => import('@/components/achievement/BadgePhysics.client.vue'),
 )
+const ReportModal = defineAsyncComponent(
+  () => import('@/components/report/ReportModal.vue'),
+)
 
 /** 空闲时执行，避免挡住首屏（WebView 友好） */
 function runWhenIdle(fn: () => void, timeout = 2000): number {
@@ -72,6 +78,7 @@ const PK_TYPE_USER_COLLECT = 0
 
 const { setLayoutStyle } = useLayoutStyle()
 const { copyCurrentUrl } = useCopyCurrentUrl()
+const { t } = useI18n()
 const user = useUserStore()
 const config = useConfigStore()
 const port = computed(() => config.getPort())
@@ -260,37 +267,66 @@ type CommunityAuthorMoreMenuItem = {
 const communityAuthorMoreMenuOpen = ref(false)
 const communityAuthorMoreMenuPosition = ref({ x: 0, y: 0 })
 
-const communityAuthorMoreMenuItems = computed((): CommunityAuthorMoreMenuItem[] => [
-  {
-    key: 'deco',
-    label: '配置徽章',
-    desc: '选择要展示的成就徽章',
-    icon: 'i-heroicons-cog-6-tooth',
-    iconBgClass: 'from-purple-500 to-pink-500',
-    run: (e) => openCommunityDecoConfig(e),
-  },
-  {
-    key: 'edit',
-    label: '编辑',
-    desc: '修改帖子内容',
-    icon: 'i-heroicons-pencil-square',
-    iconBgClass: 'from-amber-500 to-orange-500',
-    run: () => {
-      const cid = detail.value?.community_id
-      if (cid) void navigateTo(`/community/edit/${cid}`)
+/** 非作者也可打开：举报 / 拉黑 */
+const showCommunityMoreBtn = computed(
+  () => !!detail.value && (!!isCommunityAuthor.value || !!authorUserId.value),
+)
+
+const communityAuthorMoreMenuItems = computed((): CommunityAuthorMoreMenuItem[] => {
+  if (isCommunityAuthor.value) {
+    return [
+      {
+        key: 'deco',
+        label: '配置徽章',
+        desc: '选择要展示的成就徽章',
+        icon: 'i-heroicons-cog-6-tooth',
+        iconBgClass: 'bg-violet-500',
+        run: (e) => openCommunityDecoConfig(e),
+      },
+      {
+        key: 'edit',
+        label: '编辑',
+        desc: '修改帖子内容',
+        icon: 'i-heroicons-pencil-square',
+        iconBgClass: 'bg-amber-500',
+        run: () => {
+          const cid = detail.value?.community_id
+          if (cid) void navigateTo(`/community/edit/${cid}`)
+        },
+      },
+      {
+        key: 'delete',
+        label: '删除',
+        desc: '永久删除此帖子',
+        icon: 'i-heroicons-trash',
+        iconBgClass: 'bg-red-500',
+        run: () => {
+          communityDeleteModalOpen.value = true
+        },
+      },
+    ]
+  }
+  return [
+    {
+      key: 'report',
+      label: t('report.post'),
+      desc: t('report.post_desc'),
+      icon: 'i-heroicons-flag',
+      iconBgClass: 'bg-amber-500',
+      run: (e) => openCommunityReport(e),
     },
-  },
-  {
-    key: 'delete',
-    label: '删除',
-    desc: '永久删除此帖子',
-    icon: 'i-heroicons-trash',
-    iconBgClass: 'from-red-500 to-red-600',
-    run: () => {
-      communityDeleteModalOpen.value = true
+    {
+      key: 'block',
+      label: t('report.block_user'),
+      desc: t('report.block_user_desc'),
+      icon: 'i-heroicons-no-symbol',
+      iconBgClass: 'bg-red-500',
+      run: () => {
+        communityBlockModalOpen.value = true
+      },
     },
-  },
-])
+  ]
+})
 
 const openCommunityAuthorMoreMenu = (e: MouseEvent) => {
   communityAuthorMoreMenuPosition.value = {
@@ -307,6 +343,61 @@ const onCommunityAuthorMoreItemClick = (item: CommunityAuthorMoreMenuItem, e: Mo
 
 const communityDeleteModalOpen = ref(false)
 const communityDeleteLoading = ref(false)
+
+const communityReportOpen = ref(false)
+const communityBlockModalOpen = ref(false)
+const communityBlockLoading = ref(false)
+
+function requireLoginForSafetyAction(): boolean {
+  if (user.token) return true
+  showToast({ title: t('common.please_login'), color: 'red' })
+  void navigateTo('/login')
+  return false
+}
+
+const openCommunityReport = (e?: MouseEvent) => {
+  if (!requireLoginForSafetyAction()) return
+  if (e) {
+    communityAuthorMoreMenuPosition.value = { x: e.clientX, y: e.clientY }
+  }
+  communityReportOpen.value = true
+}
+
+async function handleCommunityBlock() {
+  if (!requireLoginForSafetyAction()) return
+  const uid = authorUserId.value
+  const cid = detail.value?.community_id
+  if (!uid) return
+  if (user.user?.user_id && Number(user.user.user_id) === Number(uid)) {
+    showToast({ title: t('report.cannot_self'), color: 'amber' })
+    return
+  }
+  if (communityBlockLoading.value) return
+  communityBlockLoading.value = true
+  try {
+    // /black/insert 为切换：已拉黑则先跳过，避免误取消
+    const already = await isBlack({
+      balck_user: uid,
+      pk_type: BlackPkType.User,
+    })
+    if (!already) {
+      await insertBlack({
+        balck_user: uid,
+        pk_type: BlackPkType.User,
+        from_pk_type: ReportPkType.Community,
+        from_pk_id: cid,
+      })
+    }
+    showToast({ title: t('report.block_success'), color: 'green' })
+    communityBlockModalOpen.value = false
+    navigateAfterCommunityDelete()
+  } catch (err) {
+    console.error('拉黑失败:', err)
+    showToast({ title: t('report.block_failed'), color: 'red' })
+  } finally {
+    communityBlockLoading.value = false
+  }
+}
 
 function navigateAfterCommunityDelete() {
   // 原生主页保页重拉；关壳用 plain back（BackAndReload 只刷外链 H5）
@@ -356,36 +447,18 @@ watch(
   { immediate: true },
 )
 
-const { t } = useI18n()
 const {
-  needsTranslate,
-  runTranslate,
   translating: contentTranslating,
-  applyTranslateMeta,
-  resolveSourceLang,
-} = useContentTranslate()
-const showPostTranslateBtn = computed(() => needsTranslate(detail.value))
-
-async function onTranslatePost() {
-  if (!detail.value?.community_id) return
-  try {
-    const result = await runTranslate({
-      pkType: ContentI18nPkType.Community,
-      pkId: detail.value.community_id,
-      sourceLang: resolveSourceLang(detail.value),
-    })
-    if (!result?.payload) return
-    if (typeof result.payload.title === 'string') {
-      detail.value.title = result.payload.title
-    }
-    if (typeof result.payload.content === 'string') {
-      detail.value.content = result.payload.content
-    }
-    applyTranslateMeta(detail.value, result.lang)
-  } catch (err) {
-    console.error(err)
-  }
-}
+  showTranslateBtn: showPostTranslateBtn,
+  showOriginalBtn: showPostOriginalBtn,
+  onTranslate: onTranslatePost,
+  onShowOriginal: onShowOriginalPost,
+} = useContentI18nActions({
+  getItem: () => detail.value,
+  pkType: ContentI18nPkType.Community,
+  getPkId: () => Number(detail.value?.community_id),
+  fields: ['title', 'content'],
+})
 
 const communityCarouselItems = computed(() => {
   const alt = detail.value?.title || 'Lo研社'
@@ -706,9 +779,9 @@ useHead({
       <p class="mt-4 text-sm tracking-widest text-pink-400">加载中...</p>
     </div>
 
-    <!-- 主题背景：固定铺满视口，不随内容滚动（关联场景全屏 iframe 时不展示） -->
+    <!-- 主题背景：固定铺满视口，不随内容滚动（关联场景全屏 iframe 时不展示）；有图时等预加载完再换 -->
     <div
-      v-if="customStyle && !(detail && detail.sence_id)"
+      v-if="pageBackgroundStyle.background && !(detail && detail.sence_id)"
       class="pointer-events-none fixed inset-0 z-0"
       :style="pageBackgroundStyle"
       aria-hidden="true"
@@ -770,7 +843,7 @@ useHead({
                   {{ detail.title }}
                 </div>
                 <button
-                  v-if="isCommunityAuthor"
+                  v-if="showCommunityMoreBtn"
                   type="button"
                   :class="communityAuthorMoreBtnClass"
                   :style="customBtnStyle"
@@ -784,14 +857,27 @@ useHead({
                 <div v-if="richText" class="leading-[1.8]">
                   <SafeRichText :nodes="richText"></SafeRichText>
                 </div>
-                <div v-if="showPostTranslateBtn" class="mt-2 flex justify-end">
+                <div
+                  v-if="showPostTranslateBtn || showPostOriginalBtn"
+                  class="mt-2 flex justify-end gap-3"
+                >
                   <button
+                    v-if="showPostTranslateBtn"
                     type="button"
                     class="text-xs text-qhx-primary hover:underline disabled:opacity-60"
                     :disabled="contentTranslating"
                     @click="onTranslatePost"
                   >
                     {{ contentTranslating ? t('contentI18n.translating') : t('contentI18n.translate') }}
+                  </button>
+                  <button
+                    v-if="showPostOriginalBtn"
+                    type="button"
+                    class="text-xs text-qhx-primary hover:underline disabled:opacity-60"
+                    :disabled="contentTranslating"
+                    @click="onShowOriginalPost"
+                  >
+                    {{ contentTranslating ? t('contentI18n.translating') : t('contentI18n.original') }}
                   </button>
                 </div>
                 <ClientOnly>
@@ -905,7 +991,7 @@ useHead({
                 {{ detail.title }}
               </div>
               <button
-                v-if="isCommunityAuthor"
+                v-if="showCommunityMoreBtn"
                 type="button"
                 :class="communityAuthorMoreBtnClass"
                 :style="customBtnStyle"
@@ -919,14 +1005,27 @@ useHead({
               <div v-if="richText" class="leading-[1.8]">
                 <SafeRichText :nodes="richText"></SafeRichText>
               </div>
-              <div v-if="showPostTranslateBtn" class="mt-2 flex justify-end">
+              <div
+                v-if="showPostTranslateBtn || showPostOriginalBtn"
+                class="mt-2 flex justify-end gap-3"
+              >
                 <button
+                  v-if="showPostTranslateBtn"
                   type="button"
                   class="text-xs text-qhx-primary hover:underline disabled:opacity-60"
                   :disabled="contentTranslating"
                   @click="onTranslatePost"
                 >
                   {{ contentTranslating ? t('contentI18n.translating') : t('contentI18n.translate') }}
+                </button>
+                <button
+                  v-if="showPostOriginalBtn"
+                  type="button"
+                  class="text-xs text-qhx-primary hover:underline disabled:opacity-60"
+                  :disabled="contentTranslating"
+                  @click="onShowOriginalPost"
+                >
+                  {{ contentTranslating ? t('contentI18n.translating') : t('contentI18n.original') }}
                 </button>
               </div>
               <ClientOnly>
@@ -942,7 +1041,6 @@ useHead({
         <CommunityDetailCommentBlock
           v-if="detail"
           variant="card"
-          :class="customStyle ? '!bg-transparent !shadow-none' : ''"
           :community-id="detail.community_id"
           :comment-total="commentTotal"
           :comment-section-key="commentSectionKey"
@@ -1000,7 +1098,7 @@ useHead({
           @click="onCommunityAuthorMoreItemClick(item, $event)"
         >
           <div
-            class="w-8 h-8 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform bg-gradient-to-br"
+            class="w-8 h-8 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform"
             :class="item.iconBgClass"
           >
             <UIcon :name="item.icon" class="text-base text-white" />
@@ -1024,25 +1122,66 @@ useHead({
           确定要删除帖子「{{ detail?.title || '未命名' }}」吗？此操作不可恢复。
         </p>
         <div class="flex gap-3 justify-end">
-          <UButton
-            color="gray"
-            variant="ghost"
-            class="px-4"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            :disabled="communityDeleteLoading"
             @click="communityDeleteModalOpen = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="red"
-            class="px-4"
-            :loading="communityDeleteLoading"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+            :disabled="communityDeleteLoading"
             @click="handleCommunityDelete"
           >
-            确认删除
-          </UButton>
+            {{ communityDeleteLoading ? '删除中…' : '确认删除' }}
+          </button>
         </div>
       </div>
     </QhxModal>
+
+    <QhxModal
+      v-model="communityBlockModalOpen"
+      :trigger-position="communityAuthorMoreMenuPosition"
+      :close-on-backdrop="false"
+    >
+      <div class="p-6 w-[400px] max-md:w-[90vw] bg-white dark:bg-gray-800 rounded-xl shadow-lg">
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+          {{ t('report.block_confirm_title') }}
+        </h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ t('report.block_confirm') }}
+        </p>
+        <div class="flex gap-3 justify-end">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            :disabled="communityBlockLoading"
+            @click="communityBlockModalOpen = false"
+          >
+            {{ t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+            :disabled="communityBlockLoading"
+            @click="handleCommunityBlock"
+          >
+            {{ communityBlockLoading ? t('common.loading') : t('report.block_user') }}
+          </button>
+        </div>
+      </div>
+    </QhxModal>
+
+    <ReportModal
+      v-if="detail"
+      v-model="communityReportOpen"
+      :pk-id="detail.community_id"
+      :pk-type="ReportPkType.Community"
+      :trigger-position="communityAuthorMoreMenuPosition"
+    />
 
     <AchievementDecoConfigModal
       v-if="isCommunityAuthor && detail"

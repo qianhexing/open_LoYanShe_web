@@ -1,7 +1,24 @@
-import { checkFileAndGetUploadInfo, insertFile } from '@/api'
+import { checkFileAndGetUploadInfo, insertFile, uploadFileViaServer } from '@/api'
 import type { FileInterface } from '@/types/api'
 import { ensureAllowedImageForUpload } from '@/utils/heicUploadGate'
 import { BASE_IMG } from '@/utils/ipConfig'
+import { useImageUploadStore } from '@/stores/imageUpload'
+
+const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i
+
+/** 是否按「通过服务器上传」走旧中转（仅图片；视频/模型仍直传） */
+function shouldUploadImageViaServer(file: File): boolean {
+  if (!import.meta.client) return false
+  try {
+    const store = useImageUploadStore()
+    store.initFromLocalStorage()
+    if (!store.uploadViaServer) return false
+  } catch {
+    return false
+  }
+  if (file.type.startsWith('image/')) return true
+  return IMAGE_EXT_RE.test(file.name)
+}
 
 /** 上传时再拉 SDK，避免任意 import ossUpload 的页面冷启动拖进 ali-oss */
 // biome-ignore lint/suspicious/noExplicitAny: ali-oss / spark-md5 无完整类型
@@ -171,6 +188,10 @@ export async function uploadFileToOSS(
   customName: string | undefined = undefined,
   onProgress?: (progress: number) => void
 ): Promise<FileInterface> {
+  if (shouldUploadImageViaServer(file)) {
+    return uploadFileViaServer(file)
+  }
+
   const uploadFile = await gateImageFileForOss(file)
   try {
     // 1. 计算文件 MD5

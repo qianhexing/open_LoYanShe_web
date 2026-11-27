@@ -47,7 +47,7 @@ const postLiteThumb = computed(() => {
         loading="lazy"
       >
       <div class="journal-carousel-lite__post relative z-[1] flex h-full flex-col justify-end px-3 pb-4 pt-8">
-        <div class="line-clamp-3 text-base font-semibold text-[#3d2833] dark:text-[var(--ink-primary)]">
+        <div class="line-clamp-3 text-base font-semibold text-[var(--ink-primary)]">
           {{ liteTitle }}
         </div>
       </div>
@@ -79,21 +79,19 @@ const postLiteThumb = computed(() => {
 
 <style scoped>
 .journal-carousel-lite__post {
-  background: linear-gradient(180deg, transparent 0%, var(--paper-sheet) 55%);
+  background: var(--paper-sheet);
 }
 
 .journal-carousel-lite__placeholder {
-  color: var(--ink-faint, #9d8090);
-  background:
-    linear-gradient(160deg, rgba(184, 92, 72, 0.08) 0%, transparent 55%),
-    var(--paper-dent);
+  color: var(--ink-faint, #a0a0a0);
+  background: var(--paper-dent);
 }
 
 .journal-carousel-lite__fade {
-  background: linear-gradient(180deg, transparent, rgba(250, 246, 240, 0.92));
+  background: rgba(255, 255, 255, 0.92);
 }
 
 :global(.dark) .journal-carousel-lite__fade {
-  background: linear-gradient(180deg, transparent, rgba(34, 30, 25, 0.92));
+  background: rgba(44, 44, 46, 0.92);
 }
 </style>

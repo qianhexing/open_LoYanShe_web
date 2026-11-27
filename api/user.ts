@@ -139,6 +139,7 @@ export async function changeUserInfo(
  * 发送短信验证码
  * - 注册：{ user_phone, phone_code? } → 存 code_{phone}
  * - 修改/忘记密码：{ user_phone, type: 'password' } → 存 password_{phone}
+ * - 换绑新号：直接传新号 user_phone（与注册相同 key）
  * 国际号 user_phone 需带 + 区号前缀（与登录一致，+86 国内号不带前缀）
  */
 interface GetSmsCodeParams {
@@ -155,6 +156,32 @@ export async function getSmsCode(
     params
   );
   return response.data;
+}
+
+/** 换绑手机：向当前绑定手机发送验证码（需登录） */
+export async function sendChangePhoneOldCode(): Promise<{ code?: string }> {
+  const response = await use$Post<BaseResponse<{ code?: string }>>(
+    '/user/change/phone/oldCode',
+    {}
+  )
+  return response.data
+}
+
+/** 换绑手机号（需登录；旧号 + 新号均须先验短信） */
+interface ChangePhoneParams {
+  old_sms_code: string
+  user_phone: string
+  sms_code: string
+}
+
+export async function changePhone(
+  params: ChangePhoneParams
+): Promise<User> {
+  const response = await use$Post<BaseResponse<User>>(
+    '/user/change/phone',
+    params
+  )
+  return response.data
 }
 
 /** 通过手机验证码修改密码（无需登录；验证码须先以 type=password 发送） */

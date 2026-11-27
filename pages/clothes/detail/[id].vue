@@ -365,8 +365,8 @@ const fetchSiblingClothesIds = async (wardrobeId: number | string | undefined | 
   const wid = typeof wardrobeId === 'number' ? wardrobeId : Number(wardrobeId)
   if (!Number.isFinite(wid) || wid <= 0) return
   latestSiblingWardrobeTarget.value = wid
-  // 已成功缓存过该衣柜（即使解析 id 为空也不再重复打 /clothes/all）
-  if (siblingsWardrobeId.value === wid) return
+  // 仅在已成功拿到非空 sibling 列表时跳过；空结果允许重试（避免 /clothes/all 空包被永久缓存）
+  if (siblingsWardrobeId.value === wid && wardrobeSiblingIds.value.length > 0) return
 
   let pending = siblingIdsInflight.get(wid)
   if (!pending) {
@@ -377,8 +377,10 @@ const fetchSiblingClothesIds = async (wardrobeId: number | string | undefined | 
           ...buildAccessQueryParams(),
         })
         if (latestSiblingWardrobeTarget.value !== wid) return
-        wardrobeSiblingIds.value = parseClothesIdsFromRows(rows)
-        siblingsWardrobeId.value = wid
+        const ids = parseClothesIdsFromRows(rows)
+        wardrobeSiblingIds.value = ids
+        // 空列表不写入缓存标记，下次进详情可再拉
+        if (ids.length > 0) siblingsWardrobeId.value = wid
       } catch {
         if (latestSiblingWardrobeTarget.value !== wid) return
         wardrobeSiblingIds.value = []
@@ -411,8 +413,17 @@ const showSiblingNav = computed(
   () => wardrobeSiblingIds.value.length > 1 && currentSiblingIndex.value >= 0
 )
 
-/** 手机端：横向滑动切相邻件；电脑端不用滑动（见悬浮按钮） */
-const swipeMobileActive = computed(() => showSiblingNav.value && isMobile.value)
+/**
+ * 可横向滑切相邻件：
+ * - 窄屏：滑动 + 边缘按钮
+ * - 宽屏鼠标：仅边缘按钮（避免拖选误触）
+ * - 宽屏触摸/笔：仍允许滑动（平板横屏等）
+ */
+const swipeGestureAllowed = (pointerType: string) => {
+  if (!showSiblingNav.value) return false
+  if (pointerType === 'touch' || pointerType === 'pen') return true
+  return isMobile.value
+}
 
 const goToSibling = (delta: -1 | 1) => {
   const i = currentSiblingIndex.value
@@ -424,6 +435,8 @@ const goToSibling = (delta: -1 | 1) => {
 
 const swipeStartX = ref(0)
 const swipeStartY = ref(0)
+const swipeLastX = ref(0)
+const swipeLastY = ref(0)
 const swipeTrackingPointerId = ref<number | null>(null)
 
 const SWIPE_MIN_DISTANCE = 48
@@ -436,29 +449,43 @@ const isSwipeIgnoredTarget = (target: EventTarget | null) => {
   )
 }
 
+const commitSiblingSwipe = (clientX: number, clientY: number) => {
+  if (!showSiblingNav.value) return
+  const dx = clientX - swipeStartX.value
+  const dy = clientY - swipeStartY.value
+  if (Math.abs(dx) < SWIPE_MIN_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.15) return
+  if (dx < 0 && canGoSiblingNext.value) goToSibling(1)
+  else if (dx > 0 && canGoSiblingPrev.value) goToSibling(-1)
+}
+
 const swipePointerDown = (e: PointerEvent) => {
-  if (!swipeMobileActive.value) return
+  if (!swipeGestureAllowed(e.pointerType)) return
   if (isSwipeIgnoredTarget(e.target)) return
   if (swipeTrackingPointerId.value !== null) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   swipeTrackingPointerId.value = e.pointerId
   swipeStartX.value = e.clientX
   swipeStartY.value = e.clientY
+  swipeLastX.value = e.clientX
+  swipeLastY.value = e.clientY
   ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
 }
 
-const swipePointerUp = (e: PointerEvent) => {
-  if (!swipeMobileActive.value) return
+const swipePointerMove = (e: PointerEvent) => {
   if (swipeTrackingPointerId.value !== e.pointerId) return
-  ;(e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId)
+  swipeLastX.value = e.clientX
+  swipeLastY.value = e.clientY
+}
+
+const swipePointerUp = (e: PointerEvent) => {
+  if (swipeTrackingPointerId.value !== e.pointerId) return
+  try {
+    ;(e.currentTarget as HTMLElement | null)?.releasePointerCapture?.(e.pointerId)
+  } catch {
+    /* capture 可能已释放 */
+  }
   swipeTrackingPointerId.value = null
-
-  const dx = e.clientX - swipeStartX.value
-  const dy = e.clientY - swipeStartY.value
-  if (Math.abs(dx) < SWIPE_MIN_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.15) return
-
-  if (dx < 0 && canGoSiblingNext.value) goToSibling(1)
-  else if (dx > 0 && canGoSiblingPrev.value) goToSibling(-1)
+  commitSiblingSwipe(e.clientX, e.clientY)
 }
 
 const swipePointerCancel = (e: PointerEvent) => {
@@ -469,6 +496,8 @@ const swipePointerCancel = (e: PointerEvent) => {
     /* capture 可能已释放 */
   }
   swipeTrackingPointerId.value = null
+  // 滚动容器常在横向滑中途 pointercancel；用最后坐标仍可切件
+  commitSiblingSwipe(swipeLastX.value, swipeLastY.value)
 }
 
 /** 手机端：进入详情约 2s 后提示可横向滑动切换（不占点击，穿透到底层） */
@@ -491,10 +520,14 @@ const scheduleMobileSwipeGuide = () => {
   } catch {
     /* 无痕模式等 */
   }
-  if (!isMobile.value || !showSiblingNav.value || !detail.value) return
+  if (!showSiblingNav.value || !detail.value) return
+  // 引导主要面向可滑动场景（窄屏 / 触摸）
+  if (!isMobile.value && typeof window !== 'undefined' && !window.matchMedia('(pointer: coarse)').matches) {
+    return
+  }
 
   const tShow = setTimeout(() => {
-    if (!isMobile.value || !showSiblingNav.value || !detail.value) return
+    if (!showSiblingNav.value || !detail.value) return
     // 弹出即写入 localStorage，避免切换 sibling 时 cancel 掉 hide 定时器导致从未写入，从而反复弹出
     try {
       localStorage.setItem(SWIPE_GUIDE_STORAGE_KEY, '1')
@@ -2441,6 +2474,7 @@ const showEditPlan = async (e?: MouseEvent) => {
       class="relative min-h-[100dvh]"
       :class="{ 'touch-pan-y': isMobile }"
       @pointerdown="swipePointerDown"
+      @pointermove="swipePointerMove"
       @pointerup="swipePointerUp"
       @pointercancel="swipePointerCancel"
     >
@@ -3067,6 +3101,7 @@ const showEditPlan = async (e?: MouseEvent) => {
       class="container mx-auto px-4 pb-4 max-md:px-0 max-md:pb-2 pt-[calc(1rem+env(safe-area-inset-top,0px))] max-md:pt-[calc(0.5rem+env(safe-area-inset-top,0px))] min-h-[100dvh]"
       :class="{ 'touch-pan-y': isMobile }"
       @pointerdown="swipePointerDown"
+      @pointermove="swipePointerMove"
       @pointerup="swipePointerUp"
       @pointercancel="swipePointerCancel"
     >
@@ -3939,8 +3974,9 @@ const showEditPlan = async (e?: MouseEvent) => {
     </Transition>
 
     <div
-      v-if="!isMobile && showSiblingNav"
+      v-if="showSiblingNav"
       class="pointer-events-none fixed inset-y-0 left-0 right-0 z-[58] flex items-end justify-between px-2 sm:px-5 pb-6 sm:pb-8"
+      :class="isMobile ? 'pb-[max(1.25rem,env(safe-area-inset-bottom,0px))]' : ''"
     >
       <div class="pointer-events-auto flex min-w-[2rem] justify-start">
         <button

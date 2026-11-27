@@ -297,6 +297,41 @@ export function nativeOpenOutlink(url: string): boolean {
   return nativeJump('Outlink', { url: toAbsoluteSiteUrl(url) })
 }
 
+/**
+ * 同 WebView 内跳转时，把当前壳参数并入目标 URL。
+ * Tab 首页点子入口若 Outlink 失败回退到 location.href，需保留 tabbar 等，否则页面不会为底栏缩小。
+ */
+export function withCurrentShellQuery(pathOrUrl: string): string {
+  if (!import.meta.client || typeof window === 'undefined') {
+    return toAbsoluteSiteUrl(pathOrUrl)
+  }
+  let target: URL
+  try {
+    target = new URL(toAbsoluteSiteUrl(pathOrUrl))
+  } catch {
+    return toAbsoluteSiteUrl(pathOrUrl)
+  }
+  const cur = new URLSearchParams(window.location.search)
+  const keys = [
+    'client',
+    'statusbar',
+    'tabbar',
+    'tabBar',
+    'tabbarHeight',
+    'lang',
+    'locale',
+    'token',
+  ] as const
+  for (const key of keys) {
+    const v = cur.get(key)
+    if (v == null || v === '') continue
+    if (!target.searchParams.has(key)) {
+      target.searchParams.set(key, v)
+    }
+  }
+  return target.toString()
+}
+
 function waitForHarmonyPort(timeoutMs = 800): Promise<MessagePort | null> {
   // iOS / Android 不走 MessagePort
   if (isIosWebview() || isAndroidWebview()) return Promise.resolve(null)
@@ -456,16 +491,17 @@ export function openInNativeShell(
 
   // iOS / Android：LoYanSheBridge 应已就绪，失败则同 WebView 内跳（勿 window.open）
   if (isIosWebview() || isAndroidWebview()) {
+    const inPlace = withCurrentShellQuery(absolute)
     if (options.inAppNavigate) {
       try {
-        const u = new URL(absolute)
+        const u = new URL(inPlace)
         options.inAppNavigate(u.pathname + u.search + u.hash)
         return
       } catch {
         /* fall through */
       }
     }
-    window.location.href = absolute
+    window.location.href = inPlace
     return
   }
 
@@ -473,16 +509,17 @@ export function openInNativeShell(
   if (isHarmonyWebview() || isNativeShell()) {
     void postJumpWhenHarmonyPortReady('Outlink', { url: absolute }).then((ok) => {
       if (ok) return
+      const inPlace = withCurrentShellQuery(absolute)
       if (options.inAppNavigate) {
         try {
-          const u = new URL(absolute)
+          const u = new URL(inPlace)
           options.inAppNavigate(u.pathname + u.search + u.hash)
           return
         } catch {
           /* fall through */
         }
       }
-      window.location.href = absolute
+      window.location.href = inPlace
     })
     return
   }

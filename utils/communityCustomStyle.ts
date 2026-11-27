@@ -68,10 +68,14 @@ export function parseCommunityCustomStyle(
     fontColor: typeof obj.fontColor === 'string' ? obj.fontColor : null,
     backColor: typeof obj.backColor === 'string' ? obj.backColor : null,
     back_mode: normalizeCommunityBackgroundMode(obj.back_mode),
-    back_opacity:
-      typeof obj.back_opacity === 'number' && Number.isFinite(obj.back_opacity)
+    back_opacity: (() => {
+      const n = typeof obj.back_opacity === 'number'
         ? obj.back_opacity
-        : defaults.back_opacity,
+        : typeof obj.back_opacity === 'string'
+          ? Number.parseFloat(obj.back_opacity)
+          : NaN
+      return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : defaults.back_opacity
+    })(),
     background: typeof obj.background === 'string' ? obj.background : null
   }
 }
@@ -131,4 +135,30 @@ export function hasCommunityCustomStyle(style: CommunityCustomStyle): boolean {
     style.back_opacity !== 1 ||
     style.back_mode !== 'tile'
   )
+}
+
+/**
+ * 从用户 message_config.custom_style 解析全局主题；无有效配置时返回 null。
+ * 用于手账本列表（书架）及默认「手账列表」。
+ */
+export function resolveUserGlobalCustomStyle(
+  messageConfig: Record<string, unknown> | string | null | undefined,
+): Record<string, unknown> | null {
+  let mc: Record<string, unknown> = {}
+  if (typeof messageConfig === 'string') {
+    try {
+      mc = JSON.parse(messageConfig) as Record<string, unknown>
+    } catch {
+      return null
+    }
+  } else if (messageConfig && typeof messageConfig === 'object' && !Array.isArray(messageConfig)) {
+    mc = messageConfig
+  } else {
+    return null
+  }
+  const parsed = parseCommunityCustomStyle(
+    mc.custom_style as Record<string, unknown> | string | null | undefined,
+  )
+  if (!hasCommunityCustomStyle(parsed)) return null
+  return serializeCommunityCustomStyle(parsed)
 }

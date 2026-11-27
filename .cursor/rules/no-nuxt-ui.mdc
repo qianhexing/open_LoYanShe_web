@@ -1,0 +1,48 @@
+---
+description: 禁止新增 Nuxt UI（UButton/UInput/UModal 等）；优先 Qhx 或原生/手写
+alwaysApply: true
+---
+
+# 禁止使用 Nuxt UI
+
+**新写或改 UI 时，禁止再引入 Nuxt UI 组件。**
+
+## 禁止
+
+- `<UButton>`、`<UInput>`、`<UTextarea>`、`<UModal>`、`<UCard>`、`<UFormGroup>`、`<USelect>`、`<UToggle>`、`<UCheckbox>` 以及其它表单/布局类 `U*` 组件
+- 为「省事」继续扩用 `@nuxt/ui` 主题 API（如 `:ui="{ rounded: ... }"`）
+- 新文件从 Nuxt UI 复制交互模式而不走 Qhx
+
+## 必须改用
+
+1. **先查 `components/Qhx/`**（见 `qhx-components-priority` 规则）
+2. Qhx 没有时：原生 HTML + Tailwind / 项目既有 class（如胶囊按钮：`rounded-full bg-qhx-primary text-white`）
+3. Toast：用 `showToast` / `useQhxToast`，不要用 Nuxt UI 的 `useToast`
+4. **图标例外**：可继续用 `<UIcon name="i-heroicons-..." />`（本仓库图标靠 Nuxt Icon 加载；裸 `class="i-heroicons-*"` 常不显示）。有 Qhx Icon 后再迁走
+
+## 存量代码
+
+- **不要主动大范围替换**旧页面里的 `U*`，除非当前任务明确改到该处
+- **一旦改到某文件的 UI**，顺手把本文件新增/改动部分写成非 Nuxt UI；能局部去掉的 `UButton`/`UInput` 就去掉
+
+## 胶囊按钮约定（替代 UButton primary）
+
+```html
+<button
+  type="button"
+  class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+>
+  确认
+</button>
+```
+
+次要/取消：
+
+```html
+<button
+  type="button"
+  class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+>
+  取消
+</button>
+```

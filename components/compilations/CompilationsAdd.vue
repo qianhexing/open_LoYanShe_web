@@ -2,7 +2,7 @@
 import { ref, nextTick } from 'vue'
 import { insertComp, updateComp } from '@/api/compilations'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import type { Compilations } from '@/types/api'
 
@@ -98,7 +98,7 @@ const initData = () => {
 const fetchUpload = async (file: { file?: File; url: string }) => {
   let url: string
   if (file.file) {
-    const res = await uploadImage(file.file)
+    const res = await uploadFileToOSS(file.file)
     url = res.file_url
   } else {
     url = file.url.replace(BASE_IMG, '')
@@ -299,7 +299,7 @@ defineExpose({
         </UButton>
         <UButton
           :loading="loading"
-          class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white px-6 shadow-lg shadow-pink-500/30 transition-all duration-200"
+          class="bg-qhx-primary hover:bg-qhx-primaryHover text-white px-6 shadow-lg shadow-qhx-primary/30 transition-all duration-200"
           @click="insert"
         >
           {{ type === 1 ? '确认修改' : '确认创建' }}

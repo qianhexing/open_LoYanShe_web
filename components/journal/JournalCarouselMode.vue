@@ -4,6 +4,11 @@ import type { Journal } from '@/types/api'
 import QhxCarousel from '@/components/Qhx/Carousel.vue'
 import type { QhxCarouselItem } from '@/components/Qhx/Carousel.vue'
 import JournalCarouselCard from '@/components/journal/JournalCarouselCard.vue'
+import {
+  buildJournalCardSurfaceColor,
+  buildJournalThemeTokenStyle,
+  useCommunityDetailTheme,
+} from '@/composables/useCommunityDetailTheme'
 
 const loadJournalCarouselSceneHost = () =>
   import('@/components/journal/JournalCarouselSceneHost.vue')
@@ -16,7 +21,6 @@ import {
   type JournalCarouselSceneLayout
 } from '@/components/journal/carousel/sceneHostTypes'
 import { BASE_IMG } from '@/utils/ipConfig'
-import dayjs from 'dayjs'
 
 type SceneHostExpose = {
   ensureInit: () => Promise<void>
@@ -40,12 +44,64 @@ const props = defineProps<{
   journals: readonly Journal[]
   imageParams?: string
   isOwnJournal?: boolean
+  /** 手账本内显示「新增」入口 */
+  showAdd?: boolean
   statusBarHeight?: number
+  /** iOS Tab 内嵌底栏高度（含安全区），抬高轮播底部分区 */
+  tabBarHeight?: number
   loading?: boolean
+  /** 手账本自定义主题（与衣柜/社区 custom_style 同结构） */
+  customStyle?: Record<string, unknown> | null
 }>()
+
+const tabBarInsetPx = computed(() => {
+  const n = Number(props.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const carouselBottomPadStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { paddingBottom: `${tabBarInsetPx.value}px` }
+    : undefined,
+)
+
+const themeEntity = computed(() =>
+  props.customStyle ? { custom_style: props.customStyle } : null,
+)
+const {
+  customStyle: resolvedTheme,
+  customBtnStyle,
+  hasCustomBtnBg,
+  hasCustomBtnFont,
+  pageBackgroundStyle: pageBackgroundStyleRaw,
+} = useCommunityDetailTheme(themeEntity)
+
+/** 文字 / 按钮色 + 卡片纸面（backColor → --paper-sheet 等） */
+const themeRootStyle = computed(() => buildJournalThemeTokenStyle(resolvedTheme.value))
+
+/** 仅有字色/按钮色时不盖白底，避免冲掉默认纸色 */
+const pageBackgroundStyle = computed(() => {
+  const t = resolvedTheme.value
+  if (!t?.backColor && !t?.backgroundPath) return {}
+  return pageBackgroundStyleRaw.value
+})
+
+/** 有主题页底时，空状态等跟主题走 */
+const hasThemedPageBg = computed(() => Boolean(pageBackgroundStyle.value.background))
+
+/** 内容卡表面：backColor @ back_opacity（内联，避免被默认实色纸面盖住） */
+const cardSurfaceStyle = computed(() => {
+  const color = buildJournalCardSurfaceColor(resolvedTheme.value)
+  return color ? { backgroundColor: color } : null
+})
+
+const addBtnStyle = computed(() => {
+  if (!hasCustomBtnBg.value && !hasCustomBtnFont.value) return undefined
+  return customBtnStyle.value
+})
 
 const emit = defineEmits<{
   exit: []
+  add: [event: MouseEvent]
   'prev-month': []
   'next-month': []
   'item-click': [journal: Journal, event: MouseEvent]
@@ -186,24 +242,9 @@ function onSceneHostResize() {
 }
 
 const monthKey = computed(() => `${props.year}-${props.month}`)
-const monthPrefix = computed(
-  () => `${props.year}-${String(props.month).padStart(2, '0')}`
-)
 
-/** 时间正序：左滑/下一张 = 日期往后；切上月落在末张 = 上月末 */
-const sortedJournals = computed(() => {
-  const prefix = monthPrefix.value
-  return props.journals
-    .filter((j) => (j.journal_time || '').slice(0, 7) === prefix)
-    .sort((a, b) => {
-      const ka = a.journal_time?.slice(0, 10) || ''
-      const kb = b.journal_time?.slice(0, 10) || ''
-      if (ka !== kb) return ka.localeCompare(kb)
-      const ta = a.create_time ? dayjs(a.create_time).valueOf() : 0
-      const tb = b.create_time ? dayjs(b.create_time).valueOf() : 0
-      return ta - tb
-    })
-})
+/** 父层已按日/日内时间正序扁平化，此处直接使用，避免重复 filter+sort */
+const sortedJournals = computed(() => props.journals)
 
 const showMonthLoading = computed(
   () => props.loading || awaitingMonthData.value
@@ -254,11 +295,15 @@ function syncSelectedDayFromIndex(index: number) {
   if (day != null) selectedDay.value = day
 }
 
-function scrollDayIntoView(day: number | null) {
+function scrollDayIntoView(day: number | null, smooth = false) {
   if (day == null || !dayStripRef.value) return
   const el = dayStripRef.value.querySelector<HTMLElement>(`[data-day="${day}"]`)
   if (!el) return
-  el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+  el.scrollIntoView({
+    behavior: smooth ? 'smooth' : 'auto',
+    inline: 'center',
+    block: 'nearest',
+  })
 }
 
 function selectDay(day: number) {
@@ -271,20 +316,24 @@ function selectDay(day: number) {
       syncingFromStrip.value = false
     })
   }
-  nextTick(() => scrollDayIntoView(day))
+  nextTick(() => scrollDayIntoView(day, true))
 }
 
 function onCarouselChange(index: number) {
   carouselIndex.value = index
   if (syncingFromStrip.value || isEmptyMonth.value) return
   syncSelectedDayFromIndex(index)
-  nextTick(() => scrollDayIntoView(selectedDay.value))
+  nextTick(() => scrollDayIntoView(selectedDay.value, false))
 }
 
-function dayThumb(d: JournalCarouselDay): string | null {
-  if (!d.firstImage) return null
-  return `${BASE_IMG}${d.firstImage}${props.imageParams || ''}`
-}
+/** 日条预计算缩略图，避免模板内多次 dayThumb() */
+const dayStripItems = computed(() => {
+  const params = props.imageParams || ''
+  return props.days.map((d) => ({
+    ...d,
+    thumbUrl: d.firstImage ? `${BASE_IMG}${d.firstImage}${params}` : null,
+  }))
+})
 
 const pageLabel = computed(() => {
   const total = sortedJournals.value.length
@@ -456,11 +505,17 @@ function canShowDetail(j: Journal): boolean {
   <Teleport to="body">
     <div
       class="journal-carousel-mode journal-book-tokens fixed inset-0 z-[110] flex flex-col font-serif"
+      :class="{ 'journal-carousel-mode--themed-bg': hasThemedPageBg }"
       role="dialog"
       aria-modal="true"
       aria-label="手账轮播"
+      :style="[carouselBottomPadStyle, themeRootStyle]"
     >
-      <div class="journal-carousel-mode__bg pointer-events-none absolute inset-0" aria-hidden="true" />
+      <div
+        class="journal-carousel-mode__bg pointer-events-none absolute inset-0"
+        aria-hidden="true"
+        :style="pageBackgroundStyle.background ? pageBackgroundStyle : undefined"
+      />
 
       <div
         v-if="(statusBarHeight || 0) > 0"
@@ -490,7 +545,7 @@ function canShowDetail(j: Journal): boolean {
           >
             <UIcon name="i-heroicons-chevron-left" class="h-4 w-4" />
           </button>
-          <span class="min-w-[5.5rem] text-center text-sm font-semibold text-[#4a2f3d] dark:text-[var(--ink-primary)]">
+          <span class="min-w-[5.5rem] text-center text-sm font-semibold text-[var(--ink-primary)]">
             {{ year }}年{{ month }}月
           </span>
           <button
@@ -504,11 +559,25 @@ function canShowDetail(j: Journal): boolean {
           </button>
         </div>
 
-        <div
-          class="min-w-[2.5rem] text-right text-xs tabular-nums text-[#8a6f7d] dark:text-[var(--ink-muted)]"
-          aria-live="polite"
-        >
-          {{ pageLabel }}
+        <div class="flex min-w-[2.5rem] items-center justify-end gap-1">
+          <button
+            v-if="showAdd && isOwnJournal"
+            type="button"
+            class="journal-carousel-mode__icon-btn flex h-9 w-9 items-center justify-center rounded-xl"
+            :class="!hasCustomBtnBg && 'bg-qhx-primary text-white'"
+            :style="addBtnStyle"
+            aria-label="新增到手账本"
+            title="新增"
+            @click="emit('add', $event)"
+          >
+            <UIcon name="i-heroicons-plus" class="h-5 w-5" />
+          </button>
+          <div
+            class="text-right text-xs tabular-nums text-[var(--ink-muted)]"
+            aria-live="polite"
+          >
+            {{ pageLabel }}
+          </div>
         </div>
       </header>
 
@@ -519,7 +588,7 @@ function canShowDetail(j: Journal): boolean {
           class="journal-carousel-mode__strip flex gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1"
         >
           <button
-            v-for="d in days"
+            v-for="d in dayStripItems"
             :key="d.day"
             type="button"
             class="journal-carousel-mode__day relative shrink-0 overflow-hidden rounded-xl"
@@ -534,8 +603,8 @@ function canShowDetail(j: Journal): boolean {
             @click="selectDay(d.day)"
           >
             <img
-              v-if="dayThumb(d)"
-              :src="dayThumb(d)!"
+              v-if="d.thumbUrl"
+              :src="d.thumbUrl"
               alt=""
               class="absolute inset-0 h-full w-full object-cover"
               loading="lazy"
@@ -543,7 +612,7 @@ function canShowDetail(j: Journal): boolean {
             >
             <span
               class="relative z-[1] flex h-full flex-col items-center justify-center gap-0.5 text-[11px] leading-none"
-              :class="dayThumb(d) ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : 'text-[#6b4f5f] dark:text-[var(--ink-muted)]'"
+              :class="d.thumbUrl ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : 'text-[var(--ink-muted)]'"
             >
               <span class="font-semibold">{{ d.day }}</span>
               <span v-if="d.isToday" class="journal-carousel-mode__today-mark">今</span>
@@ -562,7 +631,7 @@ function canShowDetail(j: Journal): boolean {
       <div class="relative z-[1] flex min-h-0 flex-1 flex-col px-3 pb-3 pt-1">
         <div
           v-if="showMonthLoading"
-          class="journal-carousel-mode__empty flex flex-1 items-center justify-center rounded-2xl text-sm text-[#7a5f6f] dark:text-[var(--ink-muted)]"
+          class="journal-carousel-mode__empty flex flex-1 items-center justify-center rounded-2xl text-sm text-[var(--ink-muted)]"
         >
           加载中...
         </div>
@@ -577,7 +646,6 @@ function canShowDetail(j: Journal): boolean {
             virtual-window
             root-class="journal-carousel-mode__carousel h-full !rounded-2xl !bg-transparent !shadow-none"
             @update:model-value="onCarouselChange"
-            @change="onCarouselChange"
             @overflow="onCarouselOverflow"
           >
             <template #item="{ index, active }">
@@ -594,18 +662,22 @@ function canShowDetail(j: Journal): boolean {
                   :lite="!active"
                   :show-detail="active && canShowDetail(sortedJournals[index])"
                   :show-more="active && isOwnJournal"
+                  :btn-style="customBtnStyle"
+                  :has-custom-btn-bg="hasCustomBtnBg"
+                  :surface-style="cardSurfaceStyle"
                   @detail="(j, e) => emit('item-click', j, e)"
                   @more="(j, e) => emit('more', j, e)"
                 />
                 <div
                   v-else
                   class="journal-carousel-mode__empty-card flex h-full w-full flex-col items-center justify-center gap-2 rounded-2xl px-6 text-center"
+                  :style="cardSurfaceStyle || undefined"
                 >
                   <UIcon name="i-heroicons-book-open" class="h-10 w-10 opacity-35" />
-                  <div class="text-sm font-medium text-[#4a2f3d] dark:text-[var(--ink-primary)]">
+                  <div class="text-sm font-medium text-[var(--ink-primary)]">
                     {{ year }}年{{ month }}月暂无手账
                   </div>
-                  <div class="text-xs text-[#9d8090] dark:text-[var(--ink-faint)]">
+                  <div class="text-xs text-[var(--ink-faint)]">
                     继续滑动可切换月份
                   </div>
                 </div>
@@ -632,6 +704,8 @@ function canShowDetail(j: Journal): boolean {
             <button
               type="button"
               class="journal-carousel-type-scene__idle pointer-events-auto rounded-full px-3 py-1.5 text-xs font-medium shadow-md backdrop-blur-sm"
+              :class="hasCustomBtnBg || hasCustomBtnFont ? 'hover:opacity-90' : undefined"
+              :style="customBtnStyle"
               @click.stop="onSceneIdleClick"
             >
               恢复滑动
@@ -644,51 +718,50 @@ function canShowDetail(j: Journal): boolean {
 </template>
 
 <style scoped>
+/* 对齐 iOS AppTheme / ThemeConfig.default */
 .journal-book-tokens {
-  --paper-bg: #f7f0e8;
-  --paper-sheet: #fefcf9;
-  --paper-raised: #fffefb;
-  --paper-dent: #f5efe6;
-  --ink-primary: #3d3429;
-  --ink-secondary: #5c4f42;
-  --ink-muted: #8a7b6a;
-  --ink-faint: #b5a898;
-  --border-paper: rgba(120, 95, 70, 0.14);
-  --border-light: rgba(120, 95, 70, 0.08);
-  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 32px rgba(110, 88, 62, 0.06);
-  --shadow-soft: 0 2px 8px rgba(110, 88, 62, 0.05);
-  --seal-red: #b85c48;
-  --accent-warm: #8a7355;
+  --paper-bg: #fff0f3;
+  --paper-sheet: #ffffff;
+  --paper-raised: #fff8fa;
+  --paper-dent: #f5f5f5;
+  --ink-primary: #333333;
+  --ink-secondary: #5c5c5c;
+  --ink-muted: #999999;
+  --ink-faint: #a0a0a0;
+  --border-paper: rgba(250, 162, 174, 0.28);
+  --border-light: rgba(250, 162, 174, 0.14);
+  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 28px rgba(250, 162, 174, 0.14);
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --seal-red: #faa2ae;
+  --accent-warm: #f56c6c;
+  --accent-soft: #fbb8c1;
   color: var(--ink-primary);
 }
 
 :global(.dark) .journal-book-tokens {
-  --paper-bg: #1a1612;
-  --paper-sheet: #221e19;
-  --paper-raised: #2a2520;
-  --paper-dent: #1e1a16;
-  --ink-primary: #e8dfd0;
-  --ink-secondary: #c9bfb0;
-  --ink-muted: #9a8f80;
-  --ink-faint: #6b6258;
-  --border-paper: rgba(200, 180, 150, 0.12);
-  --border-light: rgba(200, 180, 150, 0.06);
+  --paper-bg: #2a1f22;
+  --paper-sheet: #2c2c2e;
+  --paper-raised: #3a3a3c;
+  --paper-dent: #1c1c1e;
+  --ink-primary: rgba(255, 255, 255, 0.96);
+  --ink-secondary: rgba(255, 255, 255, 0.82);
+  --ink-muted: #c7c7cc;
+  --ink-faint: rgba(255, 255, 255, 0.62);
+  --border-paper: rgba(250, 162, 174, 0.22);
+  --border-light: rgba(250, 162, 174, 0.12);
   --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 32px rgba(0, 0, 0, 0.35);
-  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.25);
-  --seal-red: #c46a55;
-  --accent-warm: #a89070;
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --seal-red: #faa2ae;
+  --accent-warm: #f56c6c;
+  --accent-soft: #fbb8c1;
 }
 
 .journal-carousel-mode__bg {
-  background:
-    radial-gradient(120% 80% at 50% -10%, rgba(184, 140, 110, 0.16), transparent 55%),
-    linear-gradient(180deg, var(--paper-bg) 0%, #f3ebe3 100%);
+  background: var(--paper-bg);
 }
 
 :global(.dark) .journal-carousel-mode__bg {
-  background:
-    radial-gradient(120% 80% at 50% -10%, rgba(120, 90, 70, 0.28), transparent 55%),
-    linear-gradient(180deg, #1a1418 0%, #221c19 100%);
+  background: #2a1f22;
 }
 
 .journal-carousel-mode__icon-btn {
@@ -705,7 +778,6 @@ function canShowDetail(j: Journal): boolean {
 .journal-carousel-mode__strip {
   scrollbar-width: none;
   -ms-overflow-style: none;
-  mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 12px), transparent 100%);
 }
 
 .journal-carousel-mode__strip::-webkit-scrollbar {
@@ -776,6 +848,17 @@ function canShowDetail(j: Journal): boolean {
   color: var(--ink-muted);
 }
 
+/* 有主题时：空状态默认实色纸面让位给内联 surfaceStyle；加载态透底 */
+.journal-carousel-mode--themed-bg .journal-carousel-mode__empty {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--ink-muted) 35%, transparent);
+}
+
+.journal-carousel-mode--themed-bg .journal-carousel-mode__empty-card {
+  /* 有 surfaceStyle 内联时覆盖；无则透底 */
+  background: transparent;
+}
+
 .journal-carousel-mode__icon-btn:disabled {
   opacity: 0.45;
   pointer-events: none;
@@ -794,6 +877,9 @@ function canShowDetail(j: Journal): boolean {
 .journal-carousel-mode__stage :deep(.journal-carousel-mode__carousel),
 .journal-carousel-mode__stage :deep(.qhx-carousel) {
   height: 100%;
+  /* 覆盖 QhxCarousel 默认 bg-qhx-bg-card，避免实色挡主题 */
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .journal-carousel-mode__stage :deep(.qhx-carousel-track) {

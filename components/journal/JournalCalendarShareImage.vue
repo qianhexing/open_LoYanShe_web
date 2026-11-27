@@ -45,9 +45,10 @@
       </div>
     </div>
 
-    <QhxModal v-model="showSharePreviewModal">
+    <QhxModal v-model="showSharePreviewModal" :bottom-inset="tabBarInsetPx">
       <div
         class="journal-share-preview journal-neu-modal journal-book-page flex max-h-[88vh] w-[min(92vw,520px)] flex-col overflow-hidden rounded-2xl font-serif"
+        :style="modalPanelStyle"
       >
         <div
           class="journal-neu-modal-head flex shrink-0 select-none items-center justify-between gap-2 px-4 py-3"
@@ -88,7 +89,13 @@
           </div>
           <div
             v-if="isAppWebView && previewSrc"
-            class="journal-neu-modal-foot shrink-0 px-3 py-3"
+            class="journal-neu-modal-foot shrink-0 px-3 pt-3"
+            :style="{
+              paddingBottom:
+                tabBarInsetPx > 0
+                  ? '0.75rem'
+                  : 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
+            }"
           >
             <button
               type="button"
@@ -113,17 +120,30 @@
 </template>
 
 <script setup lang="ts">
-import { uploadImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
+import { useConfigStore } from '@/stores/config'
 import {
   drawJournalCalendarShareCanvas,
   type JournalCalendarSharePayload
 } from '@/utils/journalShareCanvas'
 
 const toast = useToast()
+const configStore = useConfigStore()
 const { saving: savingToAlbum, saveToAlbum } = useSaveNetworkImageToAlbum()
+
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { maxHeight: `calc(88dvh - ${tabBarInsetPx.value}px)` }
+    : undefined,
+)
 
 const props = withDefaults(
   defineProps<{
@@ -139,7 +159,7 @@ const errorMsg = ref('')
 const serverRelativeUrl = ref('')
 const showSharePreviewModal = ref(false)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const previewSrc = computed(() => {
   const rel = serverRelativeUrl.value.trim()
@@ -192,7 +212,7 @@ async function generateAndUpload() {
       return
     }
     const file = new File([blob], `journal-calendar-${Date.now()}.jpg`, { type: 'image/jpeg' })
-    const res = await uploadImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       errorMsg.value = '上传失败：未返回地址'
       toast.add({ title: '上传失败，请稍后重试', icon: 'i-heroicons-x-circle', color: 'red' })
@@ -216,40 +236,40 @@ defineExpose({
 </script>
 
 <style scoped>
-/* 与手账页 journal-book-page 对齐的设计变量 */
+/* 对齐 iOS AppTheme / ThemeConfig.default */
 .journal-book-page {
-  --paper-bg: #f7f0e8;
-  --paper-sheet: #fefcf9;
-  --paper-raised: #fffefb;
-  --paper-dent: #f5efe6;
-  --ink-primary: #3d3429;
-  --ink-secondary: #5c4f42;
-  --ink-muted: #8a7b6a;
-  --ink-faint: #b5a898;
-  --border-paper: rgba(120, 95, 70, 0.14);
-  --border-light: rgba(120, 95, 70, 0.08);
-  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.85), 0 12px 40px rgba(110, 88, 62, 0.1);
-  --shadow-soft: 0 2px 8px rgba(110, 88, 62, 0.05);
-  --seal-red: #b85c48;
-  --accent-warm: #8a7355;
+  --paper-bg: #fff0f3;
+  --paper-sheet: #ffffff;
+  --paper-raised: #fff8fa;
+  --paper-dent: #f5f5f5;
+  --ink-primary: #333333;
+  --ink-secondary: #5c5c5c;
+  --ink-muted: #999999;
+  --ink-faint: #a0a0a0;
+  --border-paper: rgba(250, 162, 174, 0.28);
+  --border-light: rgba(250, 162, 174, 0.14);
+  --shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.9), 0 12px 40px rgba(250, 162, 174, 0.16);
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --seal-red: #faa2ae;
+  --accent-warm: #f56c6c;
   color: var(--ink-primary);
 }
 
 .dark .journal-book-page {
-  --paper-bg: #1a1612;
-  --paper-sheet: #221e19;
-  --paper-raised: #2a2520;
-  --paper-dent: #1e1a16;
-  --ink-primary: #e8dfd0;
-  --ink-secondary: #c9bfb0;
-  --ink-muted: #9a8f80;
-  --ink-faint: #6b6258;
-  --border-paper: rgba(200, 180, 150, 0.12);
-  --border-light: rgba(200, 180, 150, 0.06);
+  --paper-bg: #2a1f22;
+  --paper-sheet: #2c2c2e;
+  --paper-raised: #3a3a3c;
+  --paper-dent: #1c1c1e;
+  --ink-primary: rgba(255, 255, 255, 0.96);
+  --ink-secondary: rgba(255, 255, 255, 0.82);
+  --ink-muted: #c7c7cc;
+  --ink-faint: rgba(255, 255, 255, 0.62);
+  --border-paper: rgba(250, 162, 174, 0.22);
+  --border-light: rgba(250, 162, 174, 0.12);
   --shadow-paper: 0 12px 40px rgba(0, 0, 0, 0.45);
   --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.25);
-  --seal-red: #c46a55;
-  --accent-warm: #a89070;
+  --seal-red: #faa2ae;
+  --accent-warm: #f56c6c;
 }
 
 .journal-share-panel {
@@ -287,7 +307,7 @@ defineExpose({
 
 .journal-neu-icon-btn:hover {
   color: var(--ink-secondary);
-  border-color: rgba(120, 95, 70, 0.22);
+  border-color: rgba(250, 162, 174, 0.4);
 }
 
 .journal-neu-icon-btn:active {

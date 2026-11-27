@@ -29,8 +29,17 @@ interface Props {
   initialPosition?: InitialPosition
   /** 距边缘的安全距离 */
   margin?: number
-  /** 额外距底部的偏移（如 Tab 栏高度），叠加 margin 与安全区 */
+  /** 额外距底部的偏移（如 Tab 栏高度），叠加 margin；是否再叠安全区见 includeSafeArea */
   bottomOffset?: number
+  /** 额外距顶部的偏移（如状态栏），叠加 margin */
+  topOffset?: number
+  /**
+   * 是否叠加 env(safe-area-inset-bottom)。
+   * Tab 内嵌传入的 bottomOffset 通常已含安全区，应设为 false，避免双倍抬高。
+   */
+  includeSafeArea?: boolean
+  /** 允许吸附的边；搭配 FAB 建议仅 left/right，避免吸到顶底被导航挡住 */
+  snapEdges?: Edge[]
   /** 吸附动画时长 ms */
   snapDuration?: number
 }
@@ -41,7 +50,10 @@ const props = withDefaults(defineProps<Props>(), {
   initialPosition: 'right',
   margin: 12,
   bottomOffset: 0,
-  snapDuration: 300
+  topOffset: 0,
+  includeSafeArea: true,
+  snapEdges: () => ['left', 'right', 'top', 'bottom'],
+  snapDuration: 300,
 })
 
 const emit = defineEmits<{
@@ -58,18 +70,36 @@ const DRAG_THRESHOLD = 5
 const size = ref({ w: 0, h: 0 })
 const rafId = ref<number | null>(null)
 const safeAreaBottom = ref(0)
+/** 是否已用真实尺寸完成过一次定位（v-show 隐藏时宽高为 0，不能算） */
+const hasInitialized = ref(false)
 
 const readSafeAreaBottom = (): number => {
   if (typeof document === 'undefined') return 0
   const probe = document.createElement('div')
-  probe.style.cssText = 'position:fixed;bottom:0;visibility:hidden;padding-bottom:env(safe-area-inset-bottom,0px)'
+  probe.style.cssText =
+    'position:fixed;bottom:0;visibility:hidden;padding-bottom:env(safe-area-inset-bottom,0px)'
   document.documentElement.appendChild(probe)
   const pb = Number.parseFloat(getComputedStyle(probe).paddingBottom) || 0
   document.documentElement.removeChild(probe)
   return pb
 }
 
-const effectiveBottomInset = computed(() => props.margin + props.bottomOffset + safeAreaBottom.value)
+const syncSafeArea = () => {
+  safeAreaBottom.value = props.includeSafeArea ? readSafeAreaBottom() : 0
+}
+
+const effectiveTopInset = computed(() => props.margin + props.topOffset)
+const effectiveBottomInset = computed(
+  () =>
+    props.margin +
+    props.bottomOffset +
+    (props.includeSafeArea ? safeAreaBottom.value : 0),
+)
+
+const allowedEdges = computed(() => {
+  const set = new Set(props.snapEdges?.length ? props.snapEdges : ['left', 'right', 'top', 'bottom'])
+  return set
+})
 
 const updatePosition = (x: number, y: number) => {
   if (rafId.value !== null) cancelAnimationFrame(rafId.value)
@@ -79,36 +109,72 @@ const updatePosition = (x: number, y: number) => {
   })
 }
 
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
+const clampY = (y: number, vh: number, h: number) => {
+  const maxY = Math.max(effectiveTopInset.value, vh - h - effectiveBottomInset.value)
+  return clamp(y, effectiveTopInset.value, maxY)
+}
+
+const clampX = (x: number, vw: number, w: number) => {
+  const m = props.margin
+  const maxX = Math.max(m, vw - w - m)
+  return clamp(x, m, maxX)
+}
+
+/** 仅把当前位置夹进安全区（保留用户拖过的大致位置） */
+const reclampPosition = () => {
+  if (typeof window === 'undefined') return
+  const { w, h } = size.value
+  if (w <= 0 || h <= 0) return
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  pos.value = {
+    x: clampX(pos.value.x, vw, w),
+    y: clampY(pos.value.y, vh, h),
+  }
+}
+
 /** 计算最近边缘并返回吸附后的位置 */
 const snapToEdge = (): { x: number; y: number; edge: Edge } => {
   const m = props.margin
   const { w, h } = size.value
   const vw = typeof window !== 'undefined' ? window.innerWidth : 800
   const vh = typeof window !== 'undefined' ? window.innerHeight : 600
+  const edges = allowedEdges.value
 
   const cx = pos.value.x + w / 2
   const cy = pos.value.y + h / 2
 
-  const distLeft = cx
-  const distRight = vw - cx
-  const distTop = cy
-  const distBottom = vh - cy
+  const candidates: Array<{ edge: Edge; dist: number }> = []
+  if (edges.has('left')) candidates.push({ edge: 'left', dist: cx })
+  if (edges.has('right')) candidates.push({ edge: 'right', dist: vw - cx })
+  if (edges.has('top')) candidates.push({ edge: 'top', dist: cy })
+  if (edges.has('bottom')) candidates.push({ edge: 'bottom', dist: vh - cy })
 
-  const minDist = Math.min(distLeft, distRight, distTop, distBottom)
+  if (!candidates.length) {
+    return { x: clampX(pos.value.x, vw, w), y: clampY(pos.value.y, vh, h), edge: 'left' }
+  }
 
-  if (minDist === distLeft) {
-    return { x: m, y: pos.value.y, edge: 'left' }
+  candidates.sort((a, b) => a.dist - b.dist)
+  const edge = candidates[0]!.edge
+  const ySafe = clampY(pos.value.y, vh, h)
+
+  if (edge === 'left') return { x: m, y: ySafe, edge }
+  if (edge === 'right') return { x: vw - w - m, y: ySafe, edge }
+  if (edge === 'top') {
+    return {
+      x: clampX(pos.value.x, vw, w),
+      y: effectiveTopInset.value,
+      edge,
+    }
   }
-  if (minDist === distRight) {
-    return { x: vw - w - m, y: pos.value.y, edge: 'right' }
+  return {
+    x: clampX(pos.value.x, vw, w),
+    y: vh - h - effectiveBottomInset.value,
+    edge,
   }
-  if (minDist === distTop) {
-    return { x: pos.value.x, y: m, edge: 'top' }
-  }
-  return { x: pos.value.x, y: vh - h - effectiveBottomInset.value, edge: 'bottom' }
 }
-
-const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
 const onDragStart = (e: MouseEvent | TouchEvent) => {
   if (!rootRef.value) return
@@ -130,13 +196,12 @@ const onMove = (e: MouseEvent | TouchEvent) => {
   const dy = clientY - startMouse.value.y
   if (Math.sqrt(dx * dx + dy * dy) > DRAG_THRESHOLD) hasDragged.value = true
 
-  const m = props.margin
   const vw = window.innerWidth
   const vh = window.innerHeight
   const { w, h } = size.value
 
-  const nx = clamp(startPos.value.x + dx, m, vw - w - m)
-  const ny = clamp(startPos.value.y + dy, m, vh - h - effectiveBottomInset.value)
+  const nx = clampX(startPos.value.x + dx, vw, w)
+  const ny = clampY(startPos.value.y + dy, vh, h)
 
   updatePosition(nx, ny)
 }
@@ -158,75 +223,111 @@ const onDragEnd = () => {
 
 const initPosition = () => {
   if (typeof window === 'undefined') return
+  const { w, h } = size.value
+  if (w <= 0 || h <= 0) return
+
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const { w, h } = size.value
   const m = props.margin
-
   const bottomInset = effectiveBottomInset.value
+  const topInset = effectiveTopInset.value
+  const maxY = Math.max(topInset, vh - h - bottomInset)
+
   if (props.initialX !== undefined && props.initialY !== undefined) {
     pos.value = {
-      x: clamp(props.initialX, m, vw - w - m),
-      y: clamp(props.initialY, m, vh - h - bottomInset)
+      x: clampX(props.initialX, vw, w),
+      y: clamp(props.initialY, topInset, maxY),
     }
   } else if (props.initialPosition === 'bottom-left') {
-    pos.value = { x: m, y: vh - h - bottomInset }
+    pos.value = { x: m, y: maxY }
   } else if (props.initialPosition === 'bottom-right') {
-    pos.value = { x: vw - w - m, y: vh - h - bottomInset }
+    pos.value = { x: vw - w - m, y: maxY }
   } else if (props.initialPosition === 'top-left') {
-    pos.value = { x: m, y: m }
+    pos.value = { x: m, y: topInset }
   } else if (props.initialPosition === 'top-right') {
-    pos.value = { x: vw - w - m, y: m }
+    pos.value = { x: vw - w - m, y: topInset }
   } else {
-    pos.value = { x: vw - w - m, y: vh / 2 - h / 2 }
+    pos.value = {
+      x: vw - w - m,
+      y: clamp(vh / 2 - h / 2, topInset, maxY),
+    }
+  }
+  hasInitialized.value = true
+}
+
+/** 尺寸变化：从 0→有（如 v-show 显示）重新落位；已初始化则只夹紧 */
+const applySizeFromRect = (rect: DOMRectReadOnly | DOMRect) => {
+  const next = { w: rect.width, h: rect.height }
+  const wasEmpty = size.value.w <= 0 || size.value.h <= 0
+  size.value = next
+  if (next.w <= 0 || next.h <= 0) return
+  if (wasEmpty || !hasInitialized.value) {
+    initPosition()
+  } else {
+    reclampPosition()
   }
 }
 
 const observeSize = (): (() => void) | undefined => {
   if (!rootRef.value || typeof ResizeObserver === 'undefined') return undefined
-  const ro = new ResizeObserver(() => {
-    if (rootRef.value) {
-      const rect = rootRef.value.getBoundingClientRect()
-      size.value = { w: rect.width, h: rect.height }
+  const ro = new ResizeObserver((entries) => {
+    const entry = entries[0]
+    if (entry) {
+      applySizeFromRect(entry.contentRect)
+      return
     }
+    if (rootRef.value) applySizeFromRect(rootRef.value.getBoundingClientRect())
   })
   ro.observe(rootRef.value)
   return () => ro.disconnect()
 }
 
+const onWindowResize = () => {
+  if (!rootRef.value) return
+  applySizeFromRect(rootRef.value.getBoundingClientRect())
+}
+
 const buttonStyle = computed(() => ({
   left: `${pos.value.x}px`,
   top: `${pos.value.y}px`,
-  transform: 'none'
+  transform: 'none',
 }))
 
 let resizeCleanup: (() => void) | undefined
 
 onMounted(async () => {
-  safeAreaBottom.value = readSafeAreaBottom()
+  syncSafeArea()
   await nextTick()
   if (rootRef.value) {
-    const rect = rootRef.value.getBoundingClientRect()
-    size.value = { w: rect.width, h: rect.height }
-    initPosition()
+    applySizeFromRect(rootRef.value.getBoundingClientRect())
   }
   resizeCleanup = observeSize()
   window.addEventListener('mousemove', onMove)
   window.addEventListener('mouseup', onDragEnd)
   window.addEventListener('touchmove', onMove, { passive: true })
   window.addEventListener('touchend', onDragEnd)
+  window.addEventListener('resize', onWindowResize)
 })
 
-watch(() => props.bottomOffset, () => {
-  if (!rootRef.value) return
-  initPosition()
-})
+watch(
+  () => [props.bottomOffset, props.topOffset, props.includeSafeArea] as const,
+  () => {
+    syncSafeArea()
+    if (!hasInitialized.value) {
+      if (rootRef.value) applySizeFromRect(rootRef.value.getBoundingClientRect())
+      return
+    }
+    // 底部高度迟到（如 tabbar query）时上推，不强制甩回角落
+    reclampPosition()
+  },
+)
 
 onUnmounted(() => {
   window.removeEventListener('mousemove', onMove)
   window.removeEventListener('mouseup', onDragEnd)
   window.removeEventListener('touchmove', onMove)
   window.removeEventListener('touchend', onDragEnd)
+  window.removeEventListener('resize', onWindowResize)
   resizeCleanup?.()
 })
 </script>

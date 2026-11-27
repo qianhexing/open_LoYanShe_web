@@ -6,7 +6,14 @@
         <h2 class="text-lg font-semibold">
           {{ type === 0 ? t('wardrobe.add_edit.create') : t('wardrobe.add_edit.edit') }}
         </h2>
-        <UButton color="gray" variant="ghost" icon="i-heroicons-x-mark" @click="closeModel" />
+        <button
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+          aria-label="关闭"
+          @click="closeModel"
+        >
+          <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+        </button>
     </div>
       <div class="space-y-6 max-h-[60vh] overflow-y-auto p-6 flex-1">
         <!-- 衣柜名称 -->
@@ -70,14 +77,13 @@
         <UFormGroup :label="t('wardrobe.add_edit.sort_type')">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-sm text-gray-900 dark:text-gray-100">{{ currentSortTypeLabel }}</span>
-            <UButton
+            <button
               type="button"
-              size="xs"
-              class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover"
+              class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-3 py-1 text-xs font-medium text-white hover:bg-qhx-primaryHover"
               @click="openSortTypeSelect($event)"
             >
               {{ t('wardrobe.add_edit.select_sort') }}
-            </UButton>
+            </button>
           </div>
           <QhxSelect
             ref="sortTypeSelectRef"
@@ -130,14 +136,13 @@
             <UFormGroup :label="t('wardrobe.add_edit.show_price')">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm text-gray-900 dark:text-gray-100">{{ currentShowPriceLabel }}</span>
-                <UButton
+                <button
                   type="button"
-                  size="xs"
-                  class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover"
+                  class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-3 py-1 text-xs font-medium text-white hover:bg-qhx-primaryHover"
                   @click="openShowPriceSelect($event)"
                 >
                   {{ t('wardrobe.add_edit.select_mode') }}
-                </UButton>
+                </button>
               </div>
               <QhxSelect
                 ref="showPriceSelectRef"
@@ -151,11 +156,21 @@
       </div>
       <!-- 底部 -->
       <div class="flex justify-end gap-2 px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
-        <UButton color="gray" @click="closeModel">{{ t('common.cancel') }}</UButton>
-        <UButton :loading="loading" size="xs" class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover"
-          @click="insert">
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          @click="closeModel"
+        >
+          {{ t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+          :disabled="loading"
+          @click="insert"
+        >
           {{ type === 1 ? t('wardrobe.add_edit.confirm_update') : t('wardrobe.add_edit.confirm_add') }}
-        </UButton>
+        </button>
       </div>
     </div>
   </QhxModal>
@@ -168,7 +183,7 @@ import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
 import type { default as QhxSelect, optionsInterface } from '@/components/Qhx/Select.vue'
 import CommunityCustomStyleForm from '@/components/community/CommunityCustomStyleForm.vue'
 import type { Wardrobe } from '@/types/api'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { useToast } from '#imports'
 import { BASE_IMG } from '@/utils/ipConfig'
 import {
@@ -363,7 +378,7 @@ const fetchUpload = async (file: { file?: File; url: string }) => {
   try {
     let url: string
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       url = res.file_url
     } else {
       url = file.url.replace(BASE_IMG, '')

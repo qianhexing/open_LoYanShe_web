@@ -6,7 +6,7 @@ import {
   type InsertStudyParams
 } from '@/api/study'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
-import { uploadImage } from '@/api'
+import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { useConfigStore } from '@/stores/config'
 import {
@@ -191,7 +191,7 @@ const handleClose = () => {
 const fetchUpload = async (file: { file?: File; url?: string }) => {
   try {
     if (file.file) {
-      const res = await uploadImage(file.file)
+      const res = await uploadFileToOSS(file.file)
       return res.file_url
     }
     if (file.url) {

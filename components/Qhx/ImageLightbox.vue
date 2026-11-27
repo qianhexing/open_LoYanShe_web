@@ -60,6 +60,8 @@ const emit = defineEmits<{
 }>()
 
 const configStore = useConfigStore()
+/** 关闭时不挂空 Teleport，leave 结束后再卸（Safari 首屏多图易 parentNode 空引用） */
+const teleportActive = shallowRef(Boolean(props.visible))
 
 /** App WebView statusbar + 系统安全区，与 scene/detail 等页一致 */
 const safeTopInset = computed(() => {
@@ -702,6 +704,7 @@ watch(
   (open) => {
     if (!isClient) return
     if (open) {
+      teleportActive.value = true
       currentIndex.value = Math.min(Math.max(0, props.index), Math.max(0, slideCount.value - 1))
       expandedLaxianId.value = null
       showLaxianType0.value = true
@@ -731,6 +734,10 @@ watch(
   },
   { immediate: true }
 )
+
+function onLightboxAfterLeave() {
+  if (!props.visible) teleportActive.value = false
+}
 
 watch(
   () => [currentImage.value?.src, currentImage.value?.videoSrc] as const,
@@ -815,8 +822,8 @@ onUnmounted(() => {
 
 <template>
   <ClientOnly>
-    <Teleport to="body">
-      <Transition name="qhx-lightbox-fade">
+    <Teleport v-if="teleportActive" to="body">
+      <Transition name="qhx-lightbox-fade" @after-leave="onLightboxAfterLeave">
         <div
           v-if="visible && slideCount > 0"
           ref="lightboxRootRef"

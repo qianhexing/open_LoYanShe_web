@@ -32,14 +32,26 @@ const props = withDefaults(
     active?: boolean
     /** 轻量模式（邻页）：不挂载类型重组件 */
     lite?: boolean
+    /** 手账本主题按钮色 */
+    btnStyle?: Record<string, string>
+    hasCustomBtnBg?: boolean
+    /**
+     * 内容卡表面（对齐 uniapp buildListBoxSurfaceColor：backColor @ back_opacity）。
+     * 有值时内联铺底，头/身不再叠实色。
+     */
+    surfaceStyle?: Record<string, string> | null
   }>(),
   {
     showDetail: false,
     showMore: false,
     active: false,
-    lite: false
+    lite: false,
+    hasCustomBtnBg: false,
+    surfaceStyle: null,
   }
 )
+
+const hasThemedSurface = computed(() => Boolean(props.surfaceStyle?.backgroundColor))
 
 const emit = defineEmits<{
   detail: [journal: Journal, event: MouseEvent]
@@ -161,8 +173,10 @@ function onMore(e: MouseEvent) {
       'journal-carousel-card--lite': lite,
       'journal-carousel-card--post': isPost,
       'journal-carousel-card--scene': isScene && !lite,
-      'journal-carousel-card--has-detail': showDetailBtn
+      'journal-carousel-card--has-detail': showDetailBtn,
+      'journal-carousel-card--themed-surface': hasThemedSurface,
     }"
+    :style="surfaceStyle || undefined"
   >
     <header class="journal-carousel-card__head flex shrink-0 items-center justify-between gap-2 px-3 py-2">
       <div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -262,6 +276,8 @@ function onMore(e: MouseEvent) {
       <button
         type="button"
         class="journal-carousel-card__detail-btn flex w-full items-center justify-center px-3 py-2.5 text-sm font-medium"
+        :class="hasCustomBtnBg ? 'hover:opacity-90' : undefined"
+        :style="btnStyle"
         @click.stop="onDetail"
       >
         查看详情
@@ -275,6 +291,15 @@ function onMore(e: MouseEvent) {
   background: var(--paper-sheet);
   border: 1px solid var(--border-paper);
   box-shadow: var(--shadow-soft);
+}
+
+/* 主题内容卡：外壳由 surfaceStyle 内联铺底；内层不再叠实色 */
+.journal-carousel-card--themed-surface .journal-carousel-card__head,
+.journal-carousel-card--themed-surface .journal-carousel-card__body,
+.journal-carousel-card--themed-surface .journal-carousel-card__cover,
+.journal-carousel-card--themed-surface :deep(.journal-carousel-lite__post),
+.journal-carousel-card--themed-surface :deep(.journal-carousel-lite__placeholder) {
+  background: transparent;
 }
 
 .journal-carousel-card--lite {
@@ -344,7 +369,7 @@ function onMore(e: MouseEvent) {
 
 .journal-carousel-card__detail-btn {
   color: #fff;
-  background: var(--primary-color, #ff9eb5);
+  background: var(--primary-color, #faa2ae);
   border: none;
   border-radius: 0 0 1rem 1rem;
   transition: opacity 0.15s ease;

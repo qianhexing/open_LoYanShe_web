@@ -3,18 +3,20 @@
     v-model="open"
     :trigger-position="innerTriggerPosition"
     :close-on-backdrop="closeOnBackdrop"
+    :bottom-inset="tabBarInsetPx"
   >
     <div
       class="w-[96vw] max-w-3xl max-h-[92vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col border border-gray-200/60 dark:border-gray-700/60"
+      :style="modalPanelStyle"
     >
       <div
         class="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0 bg-gradient-to-r from-pink-50/90 to-purple-50/80 dark:from-gray-800 dark:to-gray-800"
       >
-        <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ modalTitle }}</h3>
+        <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ resolvedModalTitle }}</h3>
         <button
           type="button"
           class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500"
-          aria-label="关闭"
+          :aria-label="$t('common.close')"
           @click="closeFromHeader"
         >
           <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
@@ -32,7 +34,7 @@
             <UIcon name="material-symbols:view-in-ar-rounded" class="h-5 w-5 text-violet-600 dark:text-violet-400" />
           </div>
           <div class="min-w-0 pt-0.5">
-            <p class="font-semibold text-violet-900 dark:text-violet-100">关联 3D 场景</p>
+            <p class="font-semibold text-violet-900 dark:text-violet-100">{{ $t('community.scene_link_title') }}</p>
             <p class="mt-0.5 text-xs leading-relaxed text-violet-800/85 dark:text-violet-200/85">
               {{ sceneContextLabel }}
             </p>
@@ -63,6 +65,7 @@
 import { ref, watch, computed, defineAsyncComponent } from 'vue'
 import QhxModal from '@/components/Qhx/Modal.vue'
 import type { Community } from '@/types/api'
+import { useConfigStore } from '@/stores/config'
 import {
   resolveCommunityPostForeignPk,
   type CommunityPostForeignContext
@@ -110,7 +113,7 @@ const props = withDefaults(
     persistIsOpenKey: undefined,
     successRedirect: '/community',
     navigateBackOnDismiss: false,
-    modalTitle: '发帖分享',
+    modalTitle: undefined,
     closeOnBackdrop: false,
     senceId: undefined,
     sceneCoverRelativePath: undefined
@@ -125,11 +128,28 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const { t } = useI18n()
+const configStore = useConfigStore()
+
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { maxHeight: `calc(92dvh - ${tabBarInsetPx.value}px)` }
+    : undefined,
+)
 
 const open = computed({
   get: () => props.modelValue,
   set: (v: boolean) => emit('update:modelValue', v)
 })
+
+const resolvedModalTitle = computed(
+  () => props.modalTitle?.trim() || t('community.post_page_title'),
+)
 
 const innerTriggerPosition = ref({ x: 0, y: 0 })
 const openedViaExpose = ref(false)
@@ -141,8 +161,15 @@ const foreignResolved = computed(() =>
 
 const sceneContextLabel = computed(() => {
   if (props.senceId == null || !Number.isFinite(props.senceId)) return null
-  const title = props.modalTitle === '发帖分享' ? '搭配场景' : '场景'
-  return `${title} #${props.senceId} · 发布成功后将自动嵌入 3D 场景预览`
+  const defaultTitle = t('community.post_page_title')
+  const titleKey =
+    !props.modalTitle || props.modalTitle === defaultTitle
+      ? 'community.scene_link_matching'
+      : 'community.scene_link_scene'
+  return t('community.scene_link_hint', {
+    title: t(titleKey),
+    id: props.senceId,
+  })
 })
 
 function centerTrigger() {

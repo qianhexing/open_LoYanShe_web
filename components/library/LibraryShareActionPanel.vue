@@ -44,7 +44,7 @@
 
 <script setup lang="ts">
 import type { LibrarySharePayload } from '@/utils/libraryShareCanvas'
-import { isHtml5PlusWebView } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell } from '@/composables/useSaveNetworkImageToAlbum'
 
 defineProps<{
   payload: LibrarySharePayload | null
@@ -58,7 +58,7 @@ const emit = defineEmits<{
   preview: []
 }>()
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 </script>
 
 <style scoped>

@@ -14,15 +14,21 @@ interface Props {
   needJump?: boolean
   /** 紧凑模式（主题选择：预览应用后样式） */
   compact?: boolean
+  /** 本人模版可删 */
+  canDelete?: boolean
 }
 const props = withDefaults(defineProps<Props>(), {
   size: 'mini',
   needJump: true,
   compact: false,
+  canDelete: false,
 })
 const { t } = useI18n()
 const item = toRef(props, 'item')
-const emit = defineEmits(['choose'])
+const emit = defineEmits<{
+  choose: [item: TemplateInterface]
+  delete: [item: TemplateInterface, event: MouseEvent]
+}>()
 
 const stylePreview = computed((): CommunityCustomStyle =>
   parseCommunityCustomStyle(
@@ -74,7 +80,8 @@ const previewTitleStyle = computed(() => ({
 const previewBtnStyle = computed(() => {
   const s = stylePreview.value
   return {
-    backgroundColor: s.btnColor || '#ec4899',
+    // 未设置按钮色时与站内主色一致（樱花粉），勿用 Tailwind pink-500
+    backgroundColor: s.btnColor || 'var(--primary-color, #FF9EB5)',
     color: s.btnFontColor || '#ffffff',
   }
 })
@@ -86,12 +93,18 @@ const opacityPercent = computed(() =>
 const handleClick = (element: TemplateInterface) => {
   emit('choose', element)
 }
+
+function onDeleteClick(event: MouseEvent) {
+  event.stopPropagation()
+  event.preventDefault()
+  emit('delete', item.value, event)
+}
 </script>
 <template>
   <div :class="className ? className : 'w-full'">
     <div
       v-if="compact"
-      class="w-full overflow-hidden rounded-xl border border-gray-200/90 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800 cursor-pointer transition-all duration-200 hover:border-pink-300/80 hover:shadow-md active:scale-[0.98]"
+      class="relative w-full cursor-pointer overflow-hidden rounded-xl border border-gray-200/90 bg-white shadow-sm transition-all duration-200 hover:border-pink-300/80 hover:shadow-md active:scale-[0.98] dark:border-gray-700 dark:bg-gray-800"
       @click="handleClick(item)"
     >
       <div
@@ -128,20 +141,31 @@ const handleClick = (element: TemplateInterface) => {
               </span>
             </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <span
-              class="inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium shadow-sm"
-              :style="previewBtnStyle"
+          <div class="flex items-end justify-between gap-1.5">
+            <div class="flex items-center gap-1.5">
+              <span
+                class="inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium shadow-sm"
+                :style="previewBtnStyle"
+              >
+                {{ t('community.style.preview_btn') }}
+              </span>
+              <span
+                class="inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold shadow-sm"
+                :style="previewBtnStyle"
+                aria-hidden="true"
+              >
+                +
+              </span>
+            </div>
+            <button
+              v-if="canDelete"
+              type="button"
+              class="relative z-[2] flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-[1px] transition hover:bg-red-500"
+              :aria-label="t('template.delete_aria')"
+              @click="onDeleteClick"
             >
-              {{ t('community.style.preview_btn') }}
-            </span>
-            <span
-              class="inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold shadow-sm"
-              :style="previewBtnStyle"
-              aria-hidden="true"
-            >
-              +
-            </span>
+              <UIcon name="i-heroicons-trash" class="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       </div>

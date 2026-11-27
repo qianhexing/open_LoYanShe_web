@@ -117,10 +117,10 @@
 <script setup lang="ts">
 import { useToast } from '#imports'
 import { getLibrarySimilar } from '@/api/library'
-import { uploadImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
 import ShareActionPanel from '@/components/library/LibraryShareActionPanel.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 import {
   drawLibraryShareCanvas,
@@ -148,7 +148,7 @@ const errorMsg = ref('')
 const serverRelativeUrl = ref('')
 const showSharePreviewModal = ref(false)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const previewSrc = computed(() => {
   const rel = serverRelativeUrl.value.trim()
@@ -261,7 +261,7 @@ async function generateAndUpload() {
       `library-share-${payload.libraryId ?? Date.now()}-${Date.now()}.jpg`,
       { type: 'image/jpeg' },
     )
-    const res = await uploadImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       errorMsg.value = '上传失败：未返回地址'
       toast.add({ title: '上传失败', color: 'red', icon: 'i-heroicons-x-circle' })

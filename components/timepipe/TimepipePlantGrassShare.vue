@@ -97,7 +97,7 @@
 import type { PlantGrassCartItem } from '@/stores/plantGrassCart'
 import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { drawPlantGrassShareCanvas } from '@/utils/plantGrassShareCanvas'
 import { WARDROBE_SHARE_DEFAULT_AVATAR } from '@/utils/wardrobeClothesShareCanvas'
@@ -120,7 +120,7 @@ const serverRelativeUrl = ref('')
 const showSharePreviewModal = ref(false)
 
 const canGenerate = computed(() => props.items.length > 0)
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const previewSrc = computed(() => {
   const rel = serverRelativeUrl.value.trim()

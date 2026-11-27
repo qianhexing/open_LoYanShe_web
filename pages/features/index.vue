@@ -23,6 +23,17 @@ const { go } = useFeaturesPlatformNav(featuresNavManifest)
 const toast = useToast()
 const { copyCurrentUrl } = useCopyCurrentUrl()
 
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore），避免顶置子入口页被底栏挡住 */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const featuresContentStyle = computed(() => {
+  if (tabBarInsetPx.value <= 0) return undefined
+  // 比固定 pb-28 更准：原生 tab 高度 + 少量呼吸间距
+  return { paddingBottom: `${tabBarInsetPx.value + 16}px` }
+})
+
 /**
  * 「功能导航本页设为首页」：`message_config.home_page` **仅在为 `2` 时表示开启**。
  * `0`、`1`、未定义或其它任意数字均视为关闭（与 AI 会话页的 `1` 区分）。
@@ -230,7 +241,11 @@ useHead({
       :style="{ height: `${configStore.statusBarHeight}px` }"
       aria-hidden="true"
     />
-    <div class="container mx-auto max-w-4xl min-w-0 flex-1 p-2 pb-28 md:pb-32">
+    <div
+      class="container mx-auto max-w-4xl min-w-0 flex-1 p-2"
+      :class="tabBarInsetPx > 0 ? '' : 'pb-28 md:pb-32'"
+      :style="featuresContentStyle"
+    >
       <div class="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3 pt-2">
         <button
           type="button"

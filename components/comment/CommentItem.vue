@@ -2,7 +2,7 @@
 import type { Comment, CommunityDetailForeignItem } from '@/types/api'
 import dayjs from 'dayjs'
 import { ContentI18nPkType } from '@/api/content_i18n'
-import { useContentTranslate } from '@/composables/useContentTranslate'
+import { useContentI18nActions } from '@/composables/useContentTranslate'
 import { formatRich, parseRichText, type RichNode } from '@/utils/public'
 import CommunityDetailForeignSection from '@/components/community/CommunityDetailForeignSection.vue'
 
@@ -40,6 +40,7 @@ const emit = defineEmits<{
   showReply: [item: Comment]
   reply: [item: Comment, event?: MouseEvent]
   delete: [item: Comment, event?: MouseEvent]
+  report: [item: Comment, event?: MouseEvent]
 }>()
 const props = withDefaults(defineProps<Props>(), {
   need_bottom: true,
@@ -49,12 +50,17 @@ const props = withDefaults(defineProps<Props>(), {
 
 const { t } = useI18n()
 const {
-  needsTranslate,
-  runTranslate,
   translating,
-  applyTranslateMeta,
-  resolveSourceLang,
-} = useContentTranslate()
+  showTranslateBtn,
+  showOriginalBtn,
+  onTranslate,
+  onShowOriginal,
+} = useContentI18nActions({
+  getItem: () => props.item,
+  pkType: ContentI18nPkType.Comment,
+  getPkId: () => Number(props.item.comment_id || props.item.id),
+  fields: ['comment_content'],
+})
 
 const commentTimeDisplay = computed(() => formatCommentDateForDisplay(props.item.date, t))
 const commentIpDisplay = computed(() => {
@@ -118,29 +124,6 @@ watch(
   { immediate: true },
 )
 
-const showTranslateBtn = computed(() => needsTranslate(props.item))
-
-async function onTranslate(e: MouseEvent) {
-  e.stopPropagation()
-  const pkId = Number(props.item.comment_id || props.item.id)
-  if (!pkId) return
-  try {
-    const result = await runTranslate({
-      pkType: ContentI18nPkType.Comment,
-      pkId,
-      sourceLang: resolveSourceLang(props.item),
-    })
-    if (!result?.payload) return
-    const next = result.payload.comment_content
-    if (typeof next === 'string') {
-      props.item.comment_content = next
-      applyTranslateMeta(props.item, result.lang)
-    }
-  } catch (err) {
-    console.error(err)
-  }
-}
-
 const showReply = () => {
   emit('showReply', props.item)
 }
@@ -157,6 +140,11 @@ const isOwnComment = computed(() => {
 const onDelete = (e: MouseEvent) => {
   e.stopPropagation()
   emit('delete', props.item, e)
+}
+
+const onReport = (e: MouseEvent) => {
+  e.stopPropagation()
+  emit('report', props.item, e)
 }
 </script>
 <template>
@@ -213,11 +201,26 @@ const onDelete = (e: MouseEvent) => {
               {{ translating ? t('contentI18n.translating') : t('contentI18n.translate') }}
             </div>
             <div
+              v-if="showOriginalBtn"
+              class="cursor-pointer text-qhx-primary hover:underline"
+              :class="{ 'pointer-events-none opacity-60': translating }"
+              @click.stop="onShowOriginal($event)"
+            >
+              {{ translating ? t('contentI18n.translating') : t('contentI18n.original') }}
+            </div>
+            <div
               v-if="isOwnComment"
               class="cursor-pointer text-red-500 hover:underline dark:text-red-400"
               @click="onDelete($event)"
             >
               {{ t('common.delete') }}
+            </div>
+            <div
+              v-else
+              class="cursor-pointer text-gray-500 hover:underline dark:text-gray-400"
+              @click="onReport($event)"
+            >
+              {{ t('comment.report') }}
             </div>
             <div
               class="cursor-pointer text-qhx-primary hover:underline"

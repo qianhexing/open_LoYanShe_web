@@ -4,13 +4,17 @@
       <div
         v-if="modelValue"
         class="fixed inset-0 z-[200] flex items-center justify-center p-4"
+        :style="overlayInsetStyle"
         @click.self="handleClose"
       >
-        <!-- 背景遮罩 -->
+    <!-- 背景遮罩 -->
         <div class="absolute inset-0 bg-black/25"></div>
 
         <!-- 弹窗内容 -->
-        <div class="relative bg-white dark:bg-gray-800 rounded-[2rem] p-2 shadow-2xl border border-gray-200 dark:border-gray-700 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div
+          class="relative bg-white dark:bg-gray-800 rounded-[2rem] p-2 shadow-2xl border border-gray-200 dark:border-gray-700 max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+          :style="modalPanelStyle"
+        >
           <!-- 关闭按钮 -->
           <button
             @click="handleClose"
@@ -101,6 +105,8 @@ import { uploadImageOSS } from '@/utils/ossUpload'
 
 interface Props {
   modelValue: boolean
+  /** 是否按底部 Tab 高度上移/限高；手账随手记等场景可关 */
+  adaptTabBar?: boolean
 }
 
 interface ShowModalParams {
@@ -121,7 +127,9 @@ interface ShowModalParams {
   replaceCommentIds?: number[]
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  adaptTabBar: true,
+})
 
 /** 评论框工具栏：仅站内链接 + 表情（排版与附件走下方图片选择） */
 const commentEditorToolbar: RichTextToolbarItem[] = ['internalLink', 'emoji']
@@ -138,6 +146,21 @@ const toast = useToast()
 const userStore = useUserStore()
 const configStore = useConfigStore()
 const { t } = useI18n()
+
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  if (!props.adaptTabBar) return 0
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const overlayInsetStyle = computed(() =>
+  tabBarInsetPx.value > 0 ? { paddingBottom: `${tabBarInsetPx.value}px` } : undefined,
+)
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { maxHeight: `calc(90dvh - ${tabBarInsetPx.value}px)` }
+    : undefined,
+)
 
 const submitting = ref(false)
 const imagePickerRef = ref<InstanceType<typeof QhxImagePicker> | null>(null)

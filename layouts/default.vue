@@ -16,6 +16,7 @@ import {
   markHarmonyShell,
   markIosShell,
 } from '@/utils/nativeShell'
+import { ensureNativeSaveImageListeners } from '@/utils/nativeSaveImage'
 import { normalizeAppLocale } from '@/stores/language'
 const themeStore = useThemeStore()
 const userStore = useUserStore()
@@ -42,7 +43,7 @@ const blank_list = [
   'matching/my',
   'user/signIn',
   '/userSpace/', '/exhibition/wardrobe/', '/exhibition/',
-  '/humanPlatform/', '/user/plan', '/user/signIn', '/user/center', '/user/message', '/post/', '/distributedMaps', '/visualization/wardrobe', '/visualization/shop-cloud', '/rank', '/yearlySummary', '/user/changePassword','/matching/detail','/album/detail', '/album', 'clothes/detail', 'scene/detail', 'wardrobe/detail', 'wardrobe/statistics', 'wardrobe/square', 'register', 'login', 'lighting-debug', 'timepipe', 'user/edit', 'user/changeAvatarFrame', '/journal', '/shop/shanzheng', '/shop/detail', '/library/detail', '/library/search', '/search/', '/features', 'ai/chat', '/teaparty/detail', '/teaparty/snapshot', '/user/signIn/snapshot', '/wishBottle', '/community/detail', '/community/post', '/community/edit']
+  '/humanPlatform/', '/user/plan', '/user/signIn', '/user/center', '/user/message', '/post/', '/distributedMaps', '/visualization/wardrobe', '/visualization/shop-cloud', '/rank', '/yearlySummary', '/user/changePassword','/matching/detail','/album/detail', '/album/score', '/album', 'clothes/detail', 'scene/detail', 'wardrobe/detail', 'wardrobe/statistics', 'wardrobe/square', 'register', 'login', 'lighting-debug', 'timepipe', 'user/edit', 'user/changeAvatarFrame', '/journal', '/shop/shanzheng', '/shop/detail', '/library/detail', '/library/search', '/search/', '/features', 'ai/chat', '/teaparty/detail', '/teaparty/snapshot', '/user/signIn/snapshot', '/wishBottle', '/community/detail', '/community/post', '/community/edit']
 const route = useRoute()
 
 function readQueryClient(): string {
@@ -75,17 +76,18 @@ if (route.query?.statusbar) {
     configStore.setStatusBarHeight(statusBarHeight <= 5 ? 50 : statusBarHeight)
   }
 }
-// iOS Tab 内嵌外链：底部 Tab 高度（含安全区），供 H5 留底；盖层二级页不带此参数
-{
-  const raw = route.query?.tabbar ?? route.query?.tabBar ?? route.query?.tabbarHeight
+function applyTabBarHeightFromQuery(raw: unknown) {
   const v = Array.isArray(raw) ? raw[0] : raw
-  if (v != null && String(v).trim() !== '') {
-    const tabBarHeight = Number(v)
-    if (!Number.isNaN(tabBarHeight) && tabBarHeight >= 0) {
-      configStore.setTabBarHeight(tabBarHeight)
-    }
+  if (v == null || String(v).trim() === '') return
+  const tabBarHeight = Number(v)
+  if (!Number.isNaN(tabBarHeight) && tabBarHeight >= 0) {
+    configStore.setTabBarHeight(tabBarHeight)
   }
 }
+// iOS Tab 内嵌外链：底部 Tab 高度（含安全区），供 H5 留底；盖层二级页不带此参数
+applyTabBarHeightFromQuery(
+  route.query?.tabbar ?? route.query?.tabBar ?? route.query?.tabbarHeight,
+)
 // iOS / Android 原生外链：首屏即隐藏上下栏，并写入 session 供站内跳转保持
 {
   const client = readQueryClient()
@@ -207,6 +209,23 @@ watch(
     void applyShellLocale(v)
   },
 )
+watch(
+  () => route.query.tabbar ?? route.query.tabBar ?? route.query.tabbarHeight,
+  (raw) => {
+    applyTabBarHeightFromQuery(raw)
+  },
+)
+watch(
+  () => route.query.statusbar,
+  (raw) => {
+    const v = Array.isArray(raw) ? raw[0] : raw
+    if (v == null || String(v).trim() === '') return
+    const statusBarHeight = Number(v)
+    if (!Number.isNaN(statusBarHeight) && statusBarHeight >= 0) {
+      configStore.setStatusBarHeight(statusBarHeight <= 5 ? 50 : statusBarHeight)
+    }
+  },
+)
 const preventZoom = (e: TouchEvent) => {
   if (e.touches.length > 1) {
     e.preventDefault();
@@ -291,6 +310,7 @@ onMounted(async () => {
     installIosNativeBridge({
       onInbound: (raw) => applyNativeInbound(raw),
     })
+    ensureNativeSaveImageListeners()
   } else if (isAndroidWebview()) {
     markAndroidShell()
     isFromMobie.value = true
@@ -298,6 +318,7 @@ onMounted(async () => {
     installAndroidNativeBridge({
       onInbound: (raw) => applyNativeInbound(raw),
     })
+    ensureNativeSaveImageListeners()
   }
   const isInUniApp =
     import.meta.client &&

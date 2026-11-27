@@ -8,7 +8,7 @@ defineProps<{
 </script>
 
 <template>
-  <p class="text-sm leading-relaxed text-[#4a2f3d] dark:text-[var(--ink-secondary)]">
+  <p class="text-sm leading-relaxed text-[var(--ink-secondary)]">
     {{ journal.note || '无笔记' }}
   </p>
 </template>

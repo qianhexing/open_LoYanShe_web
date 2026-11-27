@@ -252,41 +252,43 @@ watch(
 
         <div
           v-else-if="list.length > 0"
-          class="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          class="grid grid-cols-2 gap-2"
         >
           <article
             v-for="item in list"
             :key="item.album_id"
-            class="market-card group cursor-pointer"
+            class="relative w-full cursor-pointer overflow-hidden rounded-xl border border-gray-200/90 bg-white shadow-sm transition-all duration-200 hover:border-pink-300/80 hover:shadow-md active:scale-[0.98] dark:border-gray-700 dark:bg-gray-800"
             @click="previewAlbum(item)"
           >
-            <div class="market-card-inner">
-              <div class="market-cover">
-                <img
-                  :src="`${BASE_IMG}${item.album_cover || 'static/plan_cover/default.jpg'}`"
-                  :alt="item.album_title"
-                  class="market-img"
-                  loading="lazy"
-                />
+            <div class="relative aspect-[4/3] w-full overflow-hidden bg-gray-100 dark:bg-gray-700">
+              <img
+                :src="`${BASE_IMG}${item.album_cover || 'static/plan_cover/default.jpg'}`"
+                :alt="item.album_title"
+                class="h-full w-full object-cover"
+                loading="lazy"
+              />
 
-                <div
-                  v-if="isAlbumItemCompleted(item)"
-                  class="market-complete-badge"
-                  :class="{ 'market-complete-badge--stacked': isSubscribed(item) }"
-                >
-                  <UIcon name="i-heroicons-check-circle" class="h-3.5 w-3.5" />
-                  已完成
+              <div class="absolute inset-x-0 top-0 z-[1] flex items-start justify-between gap-1 p-1.5">
+                <div class="flex min-w-0 flex-wrap items-center gap-1">
+                  <span
+                    v-if="isSubscribed(item)"
+                    class="inline-flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] font-medium text-white"
+                  >
+                    <UIcon name="i-heroicons-bookmark" class="h-2.5 w-2.5" />
+                    已订阅
+                  </span>
+                  <span
+                    v-if="isAlbumItemCompleted(item)"
+                    class="inline-flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] font-medium text-white"
+                  >
+                    <UIcon name="i-heroicons-check-circle" class="h-2.5 w-2.5" />
+                    已完成
+                  </span>
                 </div>
-
-                <div v-if="isSubscribed(item)" class="market-subscribed-badge">
-                  <UIcon name="i-heroicons-bookmark" class="h-3 w-3" />
-                  已订阅
-                </div>
-
                 <button
                   v-if="isSubscribed(item)"
                   type="button"
-                  class="market-unsubscribe-btn"
+                  class="relative z-[2] flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-amber-500"
                   title="取消订阅"
                   aria-label="取消订阅"
                   :disabled="unsubscribingId === item.album_id"
@@ -294,65 +296,60 @@ watch(
                 >
                   <UIcon
                     :name="unsubscribingId === item.album_id ? 'i-heroicons-arrow-path' : 'i-heroicons-bookmark-slash'"
-                    :class="unsubscribingId === item.album_id ? 'animate-spin' : ''"
                     class="h-3.5 w-3.5"
+                    :class="{ 'animate-spin': unsubscribingId === item.album_id }"
                   />
                 </button>
-
-                <div class="market-overlay">
-                  <h3 class="market-title">{{ item.album_title }}</h3>
-                  <p
-                    v-if="item.album_desc"
-                    class="market-desc"
-                  >
-                    {{ item.album_desc }}
-                  </p>
-                  <div v-if="item.count" class="market-progress-wrap">
-                    <div class="market-progress-meta">
-                      <span>{{ item.count_achieve ?? 0 }}/{{ item.count }} 目标</span>
-                      <span>{{ getAlbumItemProgress(item) }}%</span>
-                    </div>
-                    <div class="market-progress-bar">
-                      <div
-                        class="market-progress-fill"
-                        :style="{ width: `${getAlbumItemProgress(item)}%` }"
-                      />
-                    </div>
-                  </div>
-                </div>
               </div>
 
-              <div class="market-actions" @click.stop>
-                <UButton
+              <div
+                v-if="item.count"
+                class="absolute inset-x-0 bottom-0 z-[1] flex items-end justify-between gap-1 p-1.5"
+              >
+                <span class="rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] font-medium tabular-nums text-white">
+                  {{ item.count_achieve ?? 0 }}/{{ item.count }}
+                </span>
+                <span class="rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] font-medium tabular-nums text-white">
+                  {{ getAlbumItemProgress(item) }}%
+                </span>
+              </div>
+            </div>
+
+            <div class="px-2 py-1.5" @click.stop>
+              <h3 class="truncate text-center text-[11px] font-medium text-gray-800 dark:text-gray-100">
+                {{ item.album_title }}
+              </h3>
+              <div class="mt-1.5">
+                <button
                   v-if="isSubscribed(item)"
-                  size="xs"
-                  variant="soft"
-                  color="gray"
-                  class="w-full cursor-default"
+                  type="button"
                   disabled
+                  class="inline-flex w-full items-center justify-center rounded-full border border-gray-200 bg-gray-50 px-2 py-1 text-[10px] font-medium text-gray-400 dark:border-gray-600 dark:bg-gray-700/40 dark:text-gray-500"
                 >
-                  已添加至我的目标
-                </UButton>
-                <UButton
+                  已添加
+                </button>
+                <button
                   v-else-if="canSubscribe(item)"
-                  size="xs"
-                  class="w-full bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover"
-                  icon="i-heroicons-plus"
-                  :loading="subscribingId === item.album_id"
+                  type="button"
+                  class="inline-flex w-full items-center justify-center gap-0.5 rounded-full bg-qhx-primary px-2 py-1 text-[10px] font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+                  :disabled="subscribingId === item.album_id"
                   @click="handleSubscribe(item, $event)"
                 >
-                  添加进我的目标
-                </UButton>
-                <UButton
+                  <UIcon
+                    :name="subscribingId === item.album_id ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+                    class="h-3 w-3"
+                    :class="{ 'animate-spin': subscribingId === item.album_id }"
+                  />
+                  添加
+                </button>
+                <button
                   v-else
-                  size="xs"
-                  variant="ghost"
-                  color="gray"
-                  class="w-full"
+                  type="button"
+                  class="inline-flex w-full items-center justify-center rounded-full border border-gray-200 bg-white px-2 py-1 text-[10px] font-medium text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
                   @click="previewAlbum(item)"
                 >
-                  查看详情
-                </UButton>
+                  查看
+                </button>
               </div>
             </div>
           </article>
@@ -402,14 +399,21 @@ watch(
         </p>
       </div>
       <div class="flex justify-end gap-2 border-t border-gray-200 px-6 py-4 dark:border-gray-700">
-        <UButton color="gray" variant="outline" @click="cancelSubscribeConfirm">取消</UButton>
-        <UButton
-          class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover"
-          :loading="subscribingId === pendingSubscribeItem?.album_id"
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          @click="cancelSubscribeConfirm"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+          :disabled="subscribingId === pendingSubscribeItem?.album_id"
           @click="confirmSubscribe"
         >
-          确认添加
-        </UButton>
+          {{ subscribingId === pendingSubscribeItem?.album_id ? '添加中…' : '确认添加' }}
+        </button>
       </div>
     </div>
   </QhxModal>
@@ -445,16 +449,22 @@ watch(
         </p>
       </div>
       <div class="flex justify-end gap-2 border-t border-gray-200 px-6 py-4 dark:border-gray-700">
-        <UButton color="gray" variant="outline" @click="cancelUnsubscribeConfirm">暂不取消</UButton>
-        <UButton
-          color="amber"
-          variant="soft"
-          icon="i-heroicons-bookmark-slash"
-          :loading="unsubscribingId === pendingUnsubscribeItem?.album_id"
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          @click="cancelUnsubscribeConfirm"
+        >
+          暂不取消
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center gap-1 rounded-full bg-amber-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-amber-600 disabled:opacity-50"
+          :disabled="unsubscribingId === pendingUnsubscribeItem?.album_id"
           @click="confirmUnsubscribe"
         >
-          确认取消订阅
-        </UButton>
+          <UIcon name="i-heroicons-bookmark-slash" class="h-3.5 w-3.5" />
+          {{ unsubscribingId === pendingUnsubscribeItem?.album_id ? '处理中…' : '确认取消订阅' }}
+        </button>
       </div>
     </div>
   </QhxModal>
@@ -463,176 +473,5 @@ watch(
 <style scoped>
 .market-modal {
   -webkit-overflow-scrolling: touch;
-}
-
-.market-card-inner {
-  overflow: hidden;
-  border: 1px solid rgba(243, 243, 243, 0.8);
-  border-radius: 1rem;
-  background: #fff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-  transition: box-shadow 0.3s ease, transform 0.3s ease;
-}
-
-.market-card:hover .market-card-inner {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
-}
-
-.market-cover {
-  position: relative;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-}
-
-.market-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.4s ease;
-}
-
-.market-card:hover .market-img {
-  transform: scale(1.04);
-}
-
-.market-complete-badge {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.15rem 0.45rem;
-  border-radius: 9999px;
-  background: rgba(16, 185, 129, 0.92);
-  color: #fff;
-  font-size: 0.65rem;
-  font-weight: 600;
-}
-
-.market-complete-badge--stacked {
-  top: 2.4rem;
-}
-
-.market-subscribed-badge {
-  position: absolute;
-  top: 0.5rem;
-  left: 0.5rem;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.15rem 0.45rem;
-  border-radius: 9999px;
-  background: rgba(14, 165, 233, 0.92);
-  color: #fff;
-  font-size: 0.65rem;
-  font-weight: 600;
-}
-
-.market-unsubscribe-btn {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 9999px;
-  background: rgba(217, 119, 6, 0.92);
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.35);
-  transition: background 0.2s ease;
-}
-
-.market-unsubscribe-btn:hover:not(:disabled) {
-  background: rgba(180, 83, 9, 0.96);
-}
-
-.market-unsubscribe-btn:disabled {
-  opacity: 0.75;
-  cursor: wait;
-}
-
-.market-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 0.35rem;
-  padding: 0.75rem;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, transparent 55%);
-}
-
-.market-title {
-  display: -webkit-box;
-  overflow: hidden;
-  color: #fff;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.35;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.market-desc {
-  display: -webkit-box;
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.82);
-  font-size: 0.7rem;
-  line-height: 1.4;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.market-progress-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.market-progress-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: rgba(255, 255, 255, 0.88);
-  font-size: 0.65rem;
-}
-
-.market-progress-bar {
-  height: 3px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.25);
-}
-
-.market-progress-fill {
-  height: 100%;
-  border-radius: 9999px;
-  background: var(--primary-color, #ff9eb5);
-}
-
-.market-actions {
-  padding: 0.65rem 0.75rem;
-}
-
-.dark .market-card-inner {
-  border-color: rgba(51, 65, 85, 0.6);
-  background: rgb(31 41 55);
-}
-
-.dark .market-unsubscribe-btn {
-  background: rgba(217, 119, 6, 0.88);
-}
-
-.dark .market-unsubscribe-btn:hover:not(:disabled) {
-  background: rgba(180, 83, 9, 0.95);
 }
 </style>

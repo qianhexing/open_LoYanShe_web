@@ -385,7 +385,7 @@ defineExpose({ showModel })
         <UButton
           :disabled="loading"
           :ui="capsuleBtnUi"
-          class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white px-6 shadow-lg shadow-pink-500/30 transition-all duration-200"
+          class="bg-qhx-primary hover:bg-qhx-primaryHover text-white px-6 shadow-lg shadow-qhx-primary/30 transition-all duration-200"
           @click="choose"
         >
           确认选择

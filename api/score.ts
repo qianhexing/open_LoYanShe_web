@@ -1,6 +1,6 @@
 import type { BaseResponse } from '@/types/api'
 
-export type ScoreTargetType = 'library' | 'shop'
+export type ScoreTargetType = 'library' | 'shop' | 'album'
 
 export interface InsertScoreParams {
   id: number

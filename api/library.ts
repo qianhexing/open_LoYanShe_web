@@ -173,7 +173,10 @@ export async function getLibraryById(params: DetailParams): Promise<Library> {
 
 export interface LibrarySimilarParams {
   library_id: number
+  /** 1~100，默认 20 */
   pageSize?: number
+  /** 排除已抽过的图鉴 id */
+  exclude_ids?: number[]
 }
 
 export async function getLibrarySimilar(
@@ -183,7 +186,8 @@ export async function getLibrarySimilar(
     '/library/similar',
     {
       library_id: params.library_id,
-      pageSize: params.pageSize ?? 20
+      pageSize: params.pageSize ?? 20,
+      exclude_ids: params.exclude_ids,
     }
   );
   return response.data;

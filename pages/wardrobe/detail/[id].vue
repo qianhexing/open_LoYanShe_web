@@ -86,7 +86,6 @@ import {
   wardrobeStatusLabel,
   wardrobeStatusOptions as buildDefaultWardrobeStatusOptions,
 } from '@/utils/wardrobeDisplayI18n'
-
 definePageMeta({
   ssr: false,
 })
@@ -295,6 +294,9 @@ const clickPosition = ref({ x: 0, y: 0 })
 const password = ref<string>('')
 const qrcode = ref<string>('')
 const showDeleteModal = ref(false)
+/** 有服饰时需输入的确认文案 */
+const deleteWardrobeConfirmInput = ref('')
+const deleteWardrobeLoading = ref(false)
 const showBatchDeleteModal = ref(false)
 const showMoreMenu = ref(false)
 const moreMenuPosition = ref({ x: 0, y: 0 })
@@ -685,8 +687,16 @@ const filter_list =  ref({
   clothes_note: '' as string,
   size: [] as string[],
   clothes_part: [] as string[],
+  color: [] as string[],
+  color_text: '' as string,
 }) 
 const showFilterDrawer = ref(false)
+const showFilterColorChoose = ref(false)
+
+const wardrobeFilterColors = computed(() => {
+  const list = wardrobeStore.config?.color_list
+  return Array.isArray(list) ? list : []
+})
 
 /** 当前衣柜攒钱计划时间线抽屉 */
 interface PlanWardrobeTimelineRow {
@@ -903,12 +913,20 @@ const isMobile = computed(() => {
   return window.innerWidth < 768
 })
 
-/** 搭配草稿悬浮按钮底部偏移：App Tab 栏约 5.5rem，移动端浏览器略抬高 */
+/**
+ * 搭配草稿悬浮钮底部抬高：
+ * - Tab 内嵌：用 tabBarHeight（已含安全区），勿再叠 env(safe-area)
+ * - 其它 App / 移动浏览器：保留原抬高
+ * - 额外 +20 间隙，避免贴边被底栏/手势条挡住
+ */
 const matchingFabBottomOffset = computed(() => {
+  if (tabBarInsetPx.value > 0) return tabBarInsetPx.value + 20
   if (configStore.uniWebviewJs) return 88
-  if (isMobile.value) return 20
-  return 0
+  if (isMobile.value) return 28
+  return 16
 })
+const matchingFabTopOffset = computed(() => (configStore.statusBarHeight || 0) + 8)
+const matchingFabIncludeSafeArea = computed(() => tabBarInsetPx.value <= 0)
 
 /** 旧机 / 触屏：弱化拟态 filter 等高开销效果（弹幕/徽章弱机判断已暂关） */
 const preferLiteEffects = computed(() => {
@@ -1684,6 +1702,12 @@ const filterCount = computed(() => {
   if (filter_list.value.clothes_part.length > 0) {
     count += filter_list.value.clothes_part.length
   }
+  if (filter_list.value.color.length > 0) {
+    count += filter_list.value.color.length
+  }
+  if (filter_list.value.color_text && filter_list.value.color_text.trim() !== '') {
+    count += 1
+  }
   return count
 })
 
@@ -1803,6 +1827,8 @@ const initFilter = () => {
     clothes_note: '',
     size: [],
     clothes_part: [],
+    color: [],
+    color_text: '',
   }
 }
 /** 侧栏衣柜项：点的若是当前衣柜则打开攒钱计划抽屉，否则切换衣柜（与原「点我」同一大块热区） */
@@ -2799,9 +2825,35 @@ const isDanmakuEnabled = computed(() => {
   return cfg?.open_danmu === 1
 })
 
+/** 删除衣柜时展示的服饰条数（优先衣柜统计，避免受筛选影响） */
+const wardrobeClothesCountForDelete = computed(() => {
+  const n = Number(
+    info.value?.total_count
+      ?? currentWardrobe.value?.total_count
+      ?? info.value?.count_clothes
+      ?? currentWardrobe.value?.count_clothes
+      ?? 0,
+  )
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+})
+const deleteWardrobePhrase = computed(() => t('wardrobe.detail.delete_wardrobe_phrase'))
+const canConfirmDeleteWardrobe = computed(() => {
+  if (wardrobeClothesCountForDelete.value <= 0) return true
+  return deleteWardrobeConfirmInput.value.trim() === deleteWardrobePhrase.value
+})
+
+watch(showDeleteModal, (open) => {
+  if (open) {
+    deleteWardrobeConfirmInput.value = ''
+    deleteWardrobeLoading.value = false
+  }
+})
+
 // 删除衣柜
 const confirmDeleteWardrobe = async () => {
   if (!currentWardrobe.value?.wardrobe_id) return
+  if (!canConfirmDeleteWardrobe.value || deleteWardrobeLoading.value) return
+  deleteWardrobeLoading.value = true
   try {
     await deleteWardrobe({
       wardrobe_id: currentWardrobe.value.wardrobe_id
@@ -2831,6 +2883,7 @@ const confirmDeleteWardrobe = async () => {
         force: true
       })
     }
+    showDeleteModal.value = false
   } catch (error) {
     console.error('删除失败:', error)
     toast.add({
@@ -2839,7 +2892,7 @@ const confirmDeleteWardrobe = async () => {
       color: 'red'
     })
   } finally {
-    showDeleteModal.value = false
+    deleteWardrobeLoading.value = false
   }
 }
 // 衣柜列表拖拽排序
@@ -2970,12 +3023,26 @@ const chooseClothesPart = (part: string) => {
     filter_list.value.clothes_part.splice(index, 1)
   }
 }
+const chooseFilterColor = (hex: string) => {
+  const index = filter_list.value.color.findIndex((item) => item === hex)
+  if (index === -1) {
+    filter_list.value.color.push(hex)
+  } else {
+    filter_list.value.color.splice(index, 1)
+  }
+  showFilterColorChoose.value = false
+}
+const removeFilterColor = (index: number) => {
+  filter_list.value.color.splice(index, 1)
+}
 // 重置筛选
 const resetFilter = () => {
   filter_list.value.wardrobe_status = []
   filter_list.value.clothes_note = ''
   filter_list.value.size = []
   filter_list.value.clothes_part = []
+  filter_list.value.color = []
+  filter_list.value.color_text = ''
   confirmFilter()
 }
 // 确认筛选
@@ -4913,7 +4980,7 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
     :style="wardrobePageStyle"
   >
     <div
-      v-if="customStyle"
+      v-if="pageBackgroundStyle.background"
       class="pointer-events-none fixed inset-0 z-0"
       :style="pageBackgroundStyle"
       aria-hidden="true"
@@ -5043,27 +5110,24 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
     </QhxModal>
 
     <QhxModal @close="password = ''" v-model="showPassword" :trigger-position="clickPosition">
-      <div class="p-6 w-[400px] bg-white rounded-[10px] max-h-[50vh] overflow-y-auto">
-        <UInput v-model="password" :placeholder="t('wardrobe.detail.password_placeholder')" class="flex-1 focus:ring-0" :ui="{
-          base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary',
-          rounded: 'rounded-[10px]',
-          padding: { xs: 'px-4 py-2' },
-          color: {
-            white: {
-              outline: 'bg-gray-50 ring-1 ring-gray-300 focus:ring-2 focus:ring-qhx-primary'
-            }
-          }
-        }" />
-        <UButton v-if="record && record.wardrobe_id" type="submit" block
-          :class="[
-            'mt-6',
-            !customStyle?.btnColor && 'bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover',
-            customStyle?.btnColor && 'hover:opacity-90',
-          ]"
+      <div class="p-6 w-[400px] max-w-[94vw] bg-white rounded-[10px] max-h-[50vh] overflow-y-auto">
+        <input
+          v-model="password"
+          type="password"
+          :placeholder="t('wardrobe.detail.password_placeholder')"
+          class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30"
+          @keyup.enter="record?.wardrobe_id && checkPassword(record.wardrobe_id)"
+        />
+        <button
+          v-if="record && record.wardrobe_id"
+          type="button"
+          class="mt-6 inline-flex w-full items-center justify-center rounded-full bg-qhx-primary px-4 py-2 text-sm font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+          :class="customStyle?.btnColor ? 'hover:opacity-90' : ''"
           :style="customBtnStyle"
-          @click="checkPassword(record.wardrobe_id)">
+          @click="checkPassword(record.wardrobe_id)"
+        >
           {{ t('common.confirm') }}
-        </UButton>
+        </button>
       </div>
     </QhxModal>
     <WardrobeSimilarRecommend
@@ -5082,48 +5146,74 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
           }) }}
         </p>
         <div class="flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             :disabled="loadingController.sort_type"
             @click="showSwitchCustomSortModal = false"
           >
             {{ t('common.cancel') }}
-          </UButton>
-          <UButton
-            color="primary"
-            :loading="loadingController.sort_type"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
+            :disabled="loadingController.sort_type"
             @click="confirmSwitchToCustomSort"
           >
             {{ t('wardrobe.detail.switch_custom_sort_btn') }}
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
-    <QhxModal v-model="showDeleteModal">
+    <QhxModal v-model="showDeleteModal" :close-on-backdrop="!deleteWardrobeLoading">
       <div class="p-6 w-[min(94vw,420px)] bg-white rounded-[10px] shadow-lg">
         <h3 class="text-base font-bold mb-4 text-gray-800">{{ t('wardrobe.detail.confirm_title') }}</h3>
-        <p class="text-gray-700 mb-4">{{ t('wardrobe.detail.delete_wardrobe_confirm') }}</p>
+        <p class="text-gray-700 mb-4">
+          <template v-if="wardrobeClothesCountForDelete > 0">
+            {{ t('wardrobe.detail.delete_wardrobe_has_clothes', {
+              count: wardrobeClothesCountForDelete,
+              phrase: deleteWardrobePhrase,
+            }) }}
+          </template>
+          <template v-else>
+            {{ t('wardrobe.detail.delete_wardrobe_confirm') }}
+          </template>
+        </p>
+        <div v-if="wardrobeClothesCountForDelete > 0" class="mb-4">
+          <input
+            v-model="deleteWardrobeConfirmInput"
+            type="text"
+            :placeholder="t('wardrobe.detail.delete_wardrobe_phrase_placeholder', { phrase: deleteWardrobePhrase })"
+            :disabled="deleteWardrobeLoading"
+            class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30 disabled:opacity-50"
+            @keydown.enter="canConfirmDeleteWardrobe && confirmDeleteWardrobe()"
+          >
+        </div>
         <div class="flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
+            :disabled="deleteWardrobeLoading"
             @click="showDeleteModal = false"
           >
-            取消
-          </UButton>
-          <UButton
-            color="red"
+            {{ t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
+            :disabled="!canConfirmDeleteWardrobe || deleteWardrobeLoading"
             @click="confirmDeleteWardrobe"
           >
-            确定删除
-          </UButton>
+            {{ deleteWardrobeLoading ? t('common.loading') : t('wardrobe.detail.delete_wardrobe_btn') }}
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5132,22 +5222,24 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <h3 class="text-base font-bold mb-4 text-gray-800">{{ t('wardrobe.detail.batch_delete_confirm') }}</h3>
         <p class="text-gray-700 mb-4">确定要删除选中的 {{ selectedClothesIds.size }} 件服饰吗？删除后将无法恢复。</p>
         <div class="flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showBatchDeleteModal = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="red"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="confirmBatchDelete"
           >
             确定删除
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5157,7 +5249,8 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <p class="text-sm text-gray-600 mb-4">
           已选 {{ selectedClothesIds.size }} 件服饰，将统一设置最后穿着时间。可清除为空。
         </p>
-        <UFormGroup :label="t('wardrobe.detail.last_wear_time')">
+        <div>
+          <div class="mb-2 text-sm font-medium text-gray-700">{{ t('wardrobe.detail.last_wear_time') }}</div>
           <QhxDateTimePicker
             v-model="batchLastDressValue"
             mode="date"
@@ -5165,25 +5258,27 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             format="YYYY-MM-DD HH:mm:ss"
             :placeholder="t('wardrobe.detail.select_wear_time')"
           />
-        </UFormGroup>
-        <div class="flex justify-end gap-2 mt-6">
-          <UButton
-            color="gray"
+        </div>
+        <div class="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showBatchLastDressModal = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="primary"
-            :loading="batchLastDressSaving"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
+            :disabled="batchLastDressSaving"
             @click="confirmBatchLastDress"
           >
             确定
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5193,7 +5288,8 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <p class="text-sm text-gray-600 mb-4">
           已选 {{ selectedClothesIds.size }} 件服饰，请选择要统一设置的拥有状态。
         </p>
-        <UFormGroup :label="t('wardrobe.detail.ownership_status')">
+        <div>
+          <div class="mb-2 text-sm font-medium text-gray-700">{{ t('wardrobe.detail.ownership_status') }}</div>
           <div v-if="batchMultipleFormWardrobeStatus">
             <QhxTag>
               <div class="flex">
@@ -5207,14 +5303,13 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
               </div>
             </QhxTag>
           </div>
-          <UButton
+          <button
             type="button"
-            size="xs"
-            class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover mt-2"
+            class="mt-2 inline-flex items-center justify-center rounded-full bg-qhx-primary px-3 py-1 text-xs font-medium text-white hover:bg-qhx-primaryHover"
             @click="(e: MouseEvent) => openBatchStatusPicker(e)"
           >
             {{ t('wardrobe.search.select_status') }}
-          </UButton>
+          </button>
           <QhxOptionsChoose
             ref="batchStatusChooseRef"
             :title="t('wardrobe.search.choose_status_title')"
@@ -5226,24 +5321,26 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             @select="onBatchWardrobeStatusChoose"
             @delete="onDeleteBatchStatusOption"
           />
-        </UFormGroup>
-        <div class="flex justify-end gap-2 mt-6">
-          <UButton
-            color="gray"
+        </div>
+        <div class="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showBatchStatusModal = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="primary"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="confirmBatchStatus"
           >
             确定
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5253,8 +5350,9 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <p class="text-sm text-gray-600 mb-4">
           已选 {{ selectedClothesIds.size }} 件服饰，新标签将追加到原有标签（自动去重）。
         </p>
-        <UFormGroup :label="t('wardrobe.detail.tags_to_add')">
-          <div v-if="batchTagsToAdd.length > 0" class="flex flex-wrap gap-2 mb-2">
+        <div>
+          <div class="mb-2 text-sm font-medium text-gray-700">{{ t('wardrobe.detail.tags_to_add') }}</div>
+          <div v-if="batchTagsToAdd.length > 0" class="mb-2 flex flex-wrap gap-2">
             <QhxTag v-for="(tag, index) in batchTagsToAdd" :key="`${tag}-${index}`">
               <div class="flex">
                 <QhxJellyButton
@@ -5267,14 +5365,13 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
               </div>
             </QhxTag>
           </div>
-          <UButton
+          <button
             type="button"
-            size="xs"
-            class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover mt-2"
+            class="mt-2 inline-flex items-center justify-center rounded-full bg-qhx-primary px-3 py-1 text-xs font-medium text-white hover:bg-qhx-primaryHover"
             @click="(e: MouseEvent) => openBatchTagPicker(e)"
           >
             {{ t('wardrobe.search.select_tags') }}
-          </UButton>
+          </button>
           <QhxOptionsChoose
             ref="batchTagChooseRef"
             :title="t('wardrobe.search.choose_tags_title')"
@@ -5284,24 +5381,26 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             @select="onBatchTagsChoose"
             @delete="onDeleteBatchTagOption"
           />
-        </UFormGroup>
-        <div class="flex justify-end gap-2 mt-6">
-          <UButton
-            color="gray"
+        </div>
+        <div class="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showBatchTagsModal = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="primary"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="confirmBatchTags"
           >
             确定
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5347,25 +5446,26 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             </div>
           </template>
         </QhxSortableList>
-        <div class="flex justify-end gap-2 mt-6">
-          <UButton
-            color="gray"
+        <div class="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showTagManageModal = false"
           >
             {{ t('common.cancel') }}
-          </UButton>
-          <UButton
-            color="primary"
-            :loading="tagManageSaving"
-            :disabled="tagManageDraft.length === 0"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
+            :disabled="tagManageSaving || tagManageDraft.length === 0"
             @click="confirmTagManageSort"
           >
             {{ t('wardrobe.detail.save_sort') }}
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5398,36 +5498,35 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             <span class="shrink-0 font-mono text-[10px] tabular-nums text-gray-500">
               {{ item.color }}
             </span>
-            <UButton
-              color="gray"
-              variant="ghost"
-              size="xs"
-              class="shrink-0"
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600"
               @click="resetStatusColorDraftItem(item.label)"
             >
               {{ t('common.default') }}
-            </UButton>
+            </button>
           </div>
         </div>
         <div class="mt-6 flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showStatusColorManageModal = false"
           >
             {{ t('common.cancel') }}
-          </UButton>
-          <UButton
-            color="primary"
-            :loading="statusColorManageSaving"
-            :disabled="statusColorManageDraft.length === 0"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
+            :disabled="statusColorManageSaving || statusColorManageDraft.length === 0"
             @click="confirmStatusColorManage"
           >
             {{ t('common.save') }}
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5439,20 +5538,22 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
           {{ t('wardrobe.detail.delete_tag_confirm', { tag: pendingDeleteWardrobeTag }) }}
         </p>
         <div class="flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :disabled="deleteWardrobeTagLoading"
             @click="showDeleteWardrobeTagModal = false"
           >
             {{ t('common.cancel') }}
-          </UButton>
-          <UButton
-            color="red"
-            :loading="deleteWardrobeTagLoading"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+            :disabled="deleteWardrobeTagLoading"
             @click="confirmDeleteWardrobeTag"
           >
             {{ t('clothes.detail.confirm_delete') }}
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5462,43 +5563,36 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <p class="text-sm text-gray-600 mb-4">
           已选 {{ selectedClothesIds.size }} 件，将作为整体移动到封面所示序号。
         </p>
-        <UFormGroup :label="t('wardrobe.detail.move_to_index')">
-          <UInput
+        <div>
+          <div class="mb-2 text-sm font-medium text-gray-700">{{ t('wardrobe.detail.move_to_index') }}</div>
+          <input
             v-model="batchSortTargetNo"
             type="number"
             inputmode="numeric"
             :placeholder="t('wardrobe.detail.move_to_index_hint')"
-            class="w-full"
-            :ui="{
-              base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary',
-              rounded: 'rounded-[10px]',
-              padding: { xs: 'px-4 py-2' },
-              color: {
-                white: {
-                  outline: 'bg-gray-50 ring-1 ring-gray-300 focus:ring-2 focus:ring-qhx-primary',
-                },
-              },
-            }"
+            class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30"
             @keyup.enter="confirmBatchSort"
           />
-        </UFormGroup>
-        <div class="flex justify-end gap-2 mt-6">
-          <UButton
-            color="gray"
+        </div>
+        <div class="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="showBatchSortModal = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="primary"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="confirmBatchSort"
           >
             确定
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5507,23 +5601,25 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <h3 class="text-base font-bold mb-4 text-gray-800">{{ t('wardrobe.detail.confirm_title') }}</h3>
         <p class="text-gray-700 mb-4">{{ t('wardrobe.detail.complete_plan_confirm') }}</p>
         <div class="flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="planCompleteModal = false"
           >
             取消
-          </UButton>
-          <UButton
-            color="primary"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
-            :loading="planCompleteLoading"
+            :disabled="planCompleteLoading"
             @click="handlePlanTimelineComplete"
           >
             {{ t('plan.confirm_complete_btn') }}
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5537,16 +5633,13 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
           https://a.app.qq.com/o/simple.jsp?pkgname=uni.lolita
         </p>
         <div class="flex justify-end gap-2">
-          <UButton color="gray" @click="showWardrobeHomeUpdateModal = false">{{ t('wardrobe.detail.got_it') }}</UButton>
-          <!-- <UButton
-            color="primary"
-            @click="async () => {
-              await navigator.clipboard.writeText('https://a.app.qq.com/o/simple.jsp?pkgname=uni.lolita')
-              toast.add({ title: t('wardrobe.toast.link_copied'), icon: 'i-heroicons-check-circle', color: 'green' })
-            }"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600"
+            @click="showWardrobeHomeUpdateModal = false"
           >
-            复制链接
-          </UButton> -->
+            {{ t('wardrobe.detail.got_it') }}
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5588,20 +5681,22 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
           {{ t('wardrobe.detail.tutorial_first_hint2') }}
         </p>
         <div class="flex justify-end gap-2">
-          <UButton
-            color="gray"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :disabled="savingTutorialPopup"
             @click="confirmTutorialFirstAsk(false)"
           >
             {{ t('wardrobe.detail.tutorial_skip') }}
-          </UButton>
-          <UButton
-            color="primary"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :disabled="savingTutorialPopup"
             @click="confirmTutorialFirstAsk(true)"
           >
             {{ t('wardrobe.detail.tutorial_enable_btn') }}
-          </UButton>
+          </button>
         </div>
       </div>
     </QhxModal>
@@ -5634,15 +5729,13 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
                 <div class="text-sm font-medium text-gray-800">{{ item.title }}</div>
                 <div class="text-xs text-gray-500 mt-0.5">{{ item.description }}</div>
               </div>
-              <UButton
-                size="xs"
-                color="gray"
-                variant="soft"
-                class="shrink-0"
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600"
                 @click="replayWardrobeTutorial(item.id)"
               >
                 {{ t('wardrobe.detail.tutorial_view') }}
-              </UButton>
+              </button>
             </div>
             <div class="flex items-center justify-between gap-3 mt-2.5 pt-2.5 border-t border-gray-200/60">
               <div class="min-w-0">
@@ -5909,7 +6002,7 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <div class="mt-4 shrink-0 flex justify-end">
           <button
             type="button"
-            class="rounded-lg bg-qhx-primary px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
             @click="showToolbarConfigModal = false"
           >
             完成
@@ -7660,19 +7753,18 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         </div>
       </div>
     </div>
-    <!-- 筛选抽屉 -->
-    <Transition :name="`drawer-${isMobile ? 'bottom' : 'right'}`">
-      <QhxBottomDrawer v-if="showFilterDrawer" :direction="isMobile ? 'bottom' : 'right'" :default-size="isMobile ? 500 : 450">
-      <div class="flex flex-col h-full">
-        <!-- 标题栏 -->
-        <div class="flex items-center justify-between mb-2 px-4 pt-2 flex-shrink-0">
+    <!-- 筛选 -->
+    <QhxModal v-model="showFilterDrawer" :bottom-inset="tabBarInsetPx">
+      <div class="flex w-[95vw] max-w-md max-h-[min(90dvh,720px)] flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+        <div class="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
           <h3 class="text-base font-bold text-gray-800">{{ t('wardrobe.detail.filter_title') }}</h3>
           <button
             type="button"
-            @click="closeFilterDrawer"
-            class="w-8 h-8 flex items-center justify-center rounded-full transition-colors group"
+            class="flex h-8 w-8 items-center justify-center rounded-full transition-colors group"
             :class="!hasCustomBtnBg && 'hover:bg-gray-100'"
             :style="customBtnStyle"
+            aria-label="关闭"
+            @click="closeFilterDrawer"
           >
             <UIcon
               name="i-heroicons-x-mark"
@@ -7681,34 +7773,24 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             />
           </button>
         </div>
-        
-        <!-- 可滚动内容区域 -->
-        <div class="flex-1 overflow-y-auto px-4">
-          <div class="mb-4 p-3 bg-yellow-50 rounded-lg border border-yellow-200">
+
+        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+          <div class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 p-3">
             <p class="text-sm text-yellow-800">{{ t('wardrobe.detail.filter_warning') }}</p>
           </div>
-          
+
           <div class="mb-4">
-            <div class="text-sm font-semibold mb-2 text-gray-800">{{ t('wardrobe.detail.filter_name') }}</div>
-            <UInput 
-              v-model="filter_list.clothes_note" 
+            <div class="mb-2 text-sm font-semibold text-gray-800">{{ t('wardrobe.detail.filter_name') }}</div>
+            <input
+              v-model="filter_list.clothes_note"
+              type="text"
               :placeholder="t('wardrobe.detail.filter_name_placeholder')"
-              class="w-full"
-              :ui="{
-                base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary',
-                rounded: 'rounded-[10px]',
-                padding: { xs: 'px-4 py-2' },
-                color: {
-                  white: {
-                    outline: 'bg-gray-50 ring-1 ring-gray-300 focus:ring-2 focus:ring-qhx-primary'
-                  }
-                }
-              }"
+              class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30"
             />
           </div>
-          
+
           <div class="mb-4">
-            <div class="text-sm font-semibold mb-3 text-gray-800">{{ t('wardrobe.detail.filter_status') }}</div>
+            <div class="mb-3 text-sm font-semibold text-gray-800">{{ t('wardrobe.detail.filter_status') }}</div>
             <div class="flex flex-wrap gap-2">
               <QhxTag
                 v-for="(status, index) in wardrobeStatusOptions"
@@ -7723,7 +7805,7 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
           </div>
 
           <div v-if="clothesPartFilterOptions.length > 0" class="mb-4">
-            <div class="text-sm font-semibold mb-3 text-gray-800">{{ t('wardrobe.detail.filter_part') }}</div>
+            <div class="mb-3 text-sm font-semibold text-gray-800">{{ t('wardrobe.detail.filter_part') }}</div>
             <div class="flex flex-wrap gap-2">
               <QhxTag
                 v-for="(part, index) in clothesPartFilterOptions"
@@ -7737,8 +7819,8 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             </div>
           </div>
 
-          <div v-if="sizeFilterOptions.length > 0" class="mb-2">
-            <div class="text-sm font-semibold mb-3 text-gray-800">{{ t('wardrobe.detail.filter_size') }}</div>
+          <div v-if="sizeFilterOptions.length > 0" class="mb-4">
+            <div class="mb-3 text-sm font-semibold text-gray-800">{{ t('wardrobe.detail.filter_size') }}</div>
             <div class="flex flex-wrap gap-2">
               <QhxTag
                 v-for="(size, index) in sizeFilterOptions"
@@ -7751,31 +7833,93 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
               </QhxTag>
             </div>
           </div>
+
+          <div class="mb-4">
+            <div class="mb-3 text-sm font-semibold text-gray-800">{{ t('wardrobe.detail.filter_color') }}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div
+                v-for="(color, index) in filter_list.color"
+                :key="`sel-${color}-${index}`"
+                :style="{ background: color, width: '32px', height: '32px', borderRadius: '8px' }"
+                class="relative cursor-pointer ring-2 ring-qhx-primary"
+                @click="removeFilterColor(index)"
+              />
+              <button
+                type="button"
+                class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600"
+                @click="showFilterColorChoose = true"
+              >
+                {{ t('wardrobe.detail.filter_select_color') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="mb-2">
+            <div class="mb-2 text-sm font-semibold text-gray-800">{{ t('wardrobe.detail.filter_color_text') }}</div>
+            <input
+              v-model="filter_list.color_text"
+              type="text"
+              :placeholder="t('wardrobe.detail.filter_color_text_placeholder')"
+              class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30"
+            />
+          </div>
         </div>
-        
-        <!-- 固定在底部的按钮 -->
-        <div class="flex justify-end gap-2 px-4 pb-4 pt-2 border-t border-gray-200 flex-shrink-0">
-          <UButton
-            color="gray"
-            variant="outline"
+
+        <div class="flex shrink-0 justify-end gap-2 border-t border-gray-200 px-4 py-3">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50"
             :class="hasAnyCustomBtnTheme && hasCustomBtnBg ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="resetFilter"
           >
             {{ t('wardrobe.detail.filter_reset') }}
-          </UButton>
-          <UButton
-            color="primary"
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
             :class="customStyle?.btnColor ? 'hover:opacity-90' : ''"
             :style="customBtnStyle"
             @click="confirmFilter"
           >
             {{ t('wardrobe.detail.filter_confirm') }}
-          </UButton>
+          </button>
         </div>
       </div>
-    </QhxBottomDrawer>
-    </Transition>
+    </QhxModal>
+
+    <!-- 筛选：颜色选择（嵌套模态，需更高 z-index） -->
+    <QhxModal v-model="showFilterColorChoose" :z-index="220">
+      <div class="w-[min(94vw,360px)] overflow-hidden rounded-2xl bg-white shadow-xl">
+        <div class="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+          <h3 class="text-base font-semibold text-gray-800">{{ t('wardrobe.detail.filter_select_color') }}</h3>
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100"
+            aria-label="关闭"
+            @click="showFilterColorChoose = false"
+          >
+            <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+          </button>
+        </div>
+        <div class="p-4">
+          <p class="mb-4 text-sm text-gray-600">{{ t('wardrobe.detail.filter_color_hint') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <div
+              v-for="(color, index) in wardrobeFilterColors"
+              :key="index"
+              :style="{ background: color, width: '32px', height: '32px', borderRadius: '8px' }"
+              class="cursor-pointer transition-opacity hover:opacity-80"
+              :class="filter_list.color.includes(color) ? 'ring-2 ring-qhx-primary' : ''"
+              @click="chooseFilterColor(color)"
+            />
+            <div v-if="wardrobeFilterColors.length === 0" class="text-sm text-gray-500">
+              {{ t('wardrobe.search.no_colors') }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </QhxModal>
 
     <!-- 攒钱计划时间线（拟态）：自左侧抽屉；仅客户端 Teleport，避免刷新时 SSR 报错 -->
     <ClientOnly>
@@ -7945,21 +8089,29 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
       </QhxBottomDrawer>
     </Transition>
 
-    <!-- 搭配草稿悬浮按钮：需先打开搭配模式；matchingBtnRef 用于飞入动画目标定位 -->
+    <!-- 搭配草稿悬浮按钮：搭配模式开启即挂载（空草稿 invisible），避免 v-show 尺寸为 0 时落在底栏下 -->
     <QhxFloatingButton
-      v-show="matchingMode && matchingDraftStore.count > 0 && !timelineMode"
+      v-show="matchingMode && !timelineMode"
       initial-position="bottom-left"
       :bottom-offset="matchingFabBottomOffset"
+      :top-offset="matchingFabTopOffset"
+      :include-safe-area="matchingFabIncludeSafeArea"
+      :snap-edges="['left', 'right']"
     >
       <div
         ref="matchingBtnRef"
         class="relative w-12 h-12 rounded-full flex items-center justify-center shadow-lg cursor-pointer"
-        :class="[!hasCustomBtnBg && 'bg-qhx-primary', !hasCustomBtnFont && 'text-white']"
+        :class="[
+          matchingDraftStore.count === 0 ? 'invisible pointer-events-none' : '',
+          !hasCustomBtnBg && 'bg-qhx-primary',
+          !hasCustomBtnFont && 'text-white',
+        ]"
         :style="customBtnStyle"
         @click="showMatchingDrawer = true"
       >
         <UIcon name="material-symbols:add-shopping-cart-rounded" class="text-2xl" />
         <span
+          v-if="matchingDraftStore.count > 0"
           class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-bold rounded-full"
           :class="[!hasCustomBtnBg && 'bg-red-500', !hasCustomBtnFont && 'text-white']"
           :style="customBtnStyle"
@@ -8024,17 +8176,15 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
             </div>
           </div>
           <div class="flex justify-center px-4 pb-4 pt-2 border-t border-gray-200 flex-shrink-0">
-            <UButton
-              block
-              :class="[
-                !customStyle?.btnColor && 'bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover',
-                customStyle?.btnColor && 'hover:opacity-90',
-              ]"
+            <button
+              type="button"
+              class="inline-flex w-full items-center justify-center rounded-full bg-qhx-primary px-4 py-2 text-sm font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+              :class="customStyle?.btnColor ? 'hover:opacity-90' : ''"
               :style="customBtnStyle"
               @click="openMatchingAddEdit"
             >
               创建搭配
-            </UButton>
+            </button>
           </div>
         </div>
       </QhxBottomDrawer>
@@ -8067,12 +8217,13 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
       <YearlySummaryLoginModal v-model="showLoginModal" @success="onVisitorCopyLoginSuccess" />
     </ClientOnly>
 
-    <!-- 多选 / 复制模式底部悬浮功能栏；iOS Tab 内嵌时抬高避开底栏 -->
+    <!-- 多选 / 复制底栏：有 tabBar 时用 bottom 抬高（高度已含安全区），勿再叠 safe-area-pb -->
     <Transition name="select-bar">
       <div
         v-if="selectMode && !timelineMode"
         id="wardrobe-guide-select-bar"
-        class="wardrobe-neu-select-bar fixed bottom-0 left-0 right-0 z-50 flex flex-wrap items-center justify-center gap-2 px-3 py-3 bg-white/95 backdrop-blur-md safe-area-pb"
+        class="wardrobe-neu-select-bar fixed bottom-0 left-0 right-0 z-50 flex flex-wrap items-center justify-center gap-2 px-3 py-3 bg-white/95 backdrop-blur-md"
+        :class="tabBarInsetPx > 0 ? 'pb-3' : 'safe-area-pb'"
         :style="tabBarInsetPx > 0 ? { bottom: `${tabBarInsetPx}px` } : undefined"
       >
         <template v-if="!isVisitorCopyMode">
@@ -8228,7 +8379,9 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
       class="pointer-events-none fixed inset-x-0 top-0 z-[110] overflow-hidden"
       :class="
         selectMode && !timelineMode
-          ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px)+10px+var(--wardrobe-tabbar-inset,0px))]'
+          ? tabBarInsetPx > 0
+            ? 'bottom-[calc(4.5rem+10px+var(--wardrobe-tabbar-inset,0px))]'
+            : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px)+10px)]'
           : 'bottom-[calc(10px+var(--wardrobe-tabbar-inset,0px))]'
       "
       aria-hidden="true"

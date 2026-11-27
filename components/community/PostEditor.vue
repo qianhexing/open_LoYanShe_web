@@ -15,134 +15,126 @@
             : 'bg-white dark:bg-gray-800 rounded-2xl p-2 shadow-lg border border-gray-200 dark:border-gray-700'
         "
       >
-        <form @submit.prevent="handleSubmit" class="space-y-6">
-          <!-- 帖子类型 -->
-          <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              帖子类型
-            </label>
-            <div
-              class="flex flex-wrap gap-2"
-              role="listbox"
-              aria-label="帖子类型"
-            >
-              <button
-                v-for="opt in typeOptions"
-                :key="String(opt.value)"
-                type="button"
-                role="option"
-                :aria-selected="formData.type === opt.value"
-                class="rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pink-400/55 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-gray-800"
-                :class="
-                  formData.type === opt.value
-                    ? 'border-qhx-primary bg-qhx-primary text-white shadow-sm shadow-qhx-primary/25'
-                    : 'border-gray-200 bg-gray-50 text-gray-700 hover:border-pink-300 hover:bg-white dark:border-gray-600 dark:bg-gray-700/40 dark:text-gray-200 dark:hover:border-pink-500/40 dark:hover:bg-gray-700/90'
-                "
-                @click="formData.type = String(opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-            <p
-              v-if="showTradeTypeHint"
-              class="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-amber-700 dark:text-amber-300/90"
-            >
-              <UIcon
-                name="i-heroicons-exclamation-triangle"
-                class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
-              />
-              <span>出物收物请正确选择分区</span>
-            </p>
-          </div>
-
+        <form @submit.prevent="handleSubmit" class="space-y-4">
           <!-- 标题输入 -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              标题 <span class="text-red-500">*</span>
+            <label class="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">
+              {{ $t('community.field_title') }} <span class="text-red-500">*</span>
             </label>
             <input
               v-model="formData.title"
               type="text"
-              placeholder="请输入标题"
+              :placeholder="$t('community.title_placeholder')"
               required
               maxlength="100"
-              class="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 dark:text-gray-200 placeholder-gray-400"
+              class="w-full rounded-full border border-gray-200 bg-gray-50 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 placeholder-gray-400 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
             />
           </div>
 
           <!-- 富文本编辑器 -->
-            <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                内容 <span class="text-red-500">*</span>
-              </label>
-              <QhxRichTextEditor
-                v-model="formData.content"
-                placeholder="请输入内容..."
-                :min-height="embedded ? editorMinHeightEmbedded : editorMinHeight"
-                :max-height="embedded ? editorMaxHeightEmbedded : editorMaxHeight"
-                :enable-image-upload="true"
-                :enable-topic="false"
-                :enable-emoji="true"
-                :enable-mention="false"
-                :enable-internal-link="true"
-                ref="richTextEditorRef"
-              />
-            </div>
-
-          <!-- 图片选择 -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              图片 <span class="text-gray-500 text-xs">(最多20张，支持拖拽排序，可上传 8 秒内短视频作为实况)</span>
+            <label class="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">
+              {{ $t('community.field_content') }} <span class="text-red-500">*</span>
             </label>
-            <QhxImagePicker 
-              allow-live
-              :multiple="true" 
-              :max="20"
-              :initial-image-paths="initialImagePaths"
-              @update:files="onUpdateFiles" 
-              ref="imagePickerRef" 
+            <QhxRichTextEditor
+              v-model="formData.content"
+              :placeholder="$t('community.content_placeholder')"
+              :min-height="embedded ? editorMinHeightEmbedded : editorMinHeight"
+              :max-height="embedded ? editorMaxHeightEmbedded : editorMaxHeight"
+              :enable-image-upload="true"
+              :enable-topic="false"
+              :enable-emoji="true"
+              :enable-mention="false"
+              :enable-internal-link="true"
+              ref="richTextEditorRef"
             />
           </div>
 
-          <!-- 谁能看到（与标题区同一套版面：标签在上 + 圆角控件） -->
+          <!-- 图片选择 -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              谁能看到
-              <span class="text-gray-500 dark:text-gray-400 font-normal text-xs ml-1.5">
-                社区展示范围 · 点此更换
-              </span>
+            <label class="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">
+              {{ $t('community.field_images') }}
+              <span class="ml-1 text-[11px] font-normal text-gray-500">{{ $t('community.images_hint') }}</span>
+            </label>
+            <QhxImagePicker
+              allow-live
+              :multiple="true"
+              :max="20"
+              :initial-image-paths="initialImagePaths"
+              @update:files="onUpdateFiles"
+              ref="imagePickerRef"
+            />
+          </div>
+
+          <!-- 帖子类型：放图片下方，紧凑单行 -->
+          <div>
+            <label class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">
+              {{ $t('community.type_label') }}
             </label>
             <button
               type="button"
-              class="group w-full flex items-center gap-3 rounded-full border border-gray-200 dark:border-gray-600 bg-gray-50/90 dark:bg-gray-700/40 px-4 py-2.5 text-left outline-none transition-all duration-200 hover:border-pink-300/95 dark:hover:border-pink-500/35 hover:bg-white dark:hover:bg-gray-700/90 hover:shadow-md hover:shadow-gray-900/[0.04] dark:hover:shadow-none focus-visible:ring-2 focus-visible:ring-pink-400/55 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-gray-800"
-              :aria-label="`谁能看到：${currentIsOpenDisplay.label}，${currentIsOpenDisplay.desc}`"
+              class="group flex w-full items-center gap-2 rounded-full border border-gray-200 bg-gray-50/90 px-3 py-1.5 text-left outline-none transition hover:border-pink-300/95 hover:bg-white focus-visible:ring-2 focus-visible:ring-pink-400/55 dark:border-gray-600 dark:bg-gray-700/40 dark:hover:border-pink-500/35 dark:hover:bg-gray-700/90"
+              :aria-label="$t('community.type_label') + '：' + currentTypeLabel"
+              @click="openTypePicker($event)"
+            >
+              <div
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-qhx-primary/10 ring-1 ring-inset ring-qhx-primary/20"
+              >
+                <UIcon name="i-heroicons-tag" class="h-3.5 w-3.5 text-qhx-primary" />
+              </div>
+              <p class="min-w-0 flex-1 truncate text-xs font-medium text-gray-900 dark:text-gray-100">
+                {{ currentTypeLabel }}
+              </p>
+              <UIcon
+                name="i-heroicons-chevron-down"
+                class="h-3.5 w-3.5 shrink-0 text-gray-400 group-hover:text-pink-500"
+              />
+            </button>
+            <p
+              v-if="showTradeTypeHint"
+              class="mt-1.5 flex items-start gap-1 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300/90"
+            >
+              <UIcon
+                name="i-heroicons-exclamation-triangle"
+                class="mt-0.5 h-3 w-3 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{{ $t('community.trade_type_hint') }}</span>
+            </p>
+          </div>
+
+          <QhxSelect
+            ref="typeSelectRef"
+            :options="typeOptions"
+            :default-value="defaultTypeForSelect"
+            @select="onTypeSelect"
+          />
+
+          <!-- 谁能看到：紧凑单行 -->
+          <div>
+            <label class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">
+              {{ $t('community.who_can_see') }}
+            </label>
+            <button
+              type="button"
+              class="group flex w-full items-center gap-2 rounded-full border border-gray-200 bg-gray-50/90 px-3 py-1.5 text-left outline-none transition hover:border-pink-300/95 hover:bg-white focus-visible:ring-2 focus-visible:ring-pink-400/55 dark:border-gray-600 dark:bg-gray-700/40 dark:hover:border-pink-500/35 dark:hover:bg-gray-700/90"
+              :aria-label="$t('community.who_can_see_aria', { label: currentIsOpenDisplay.label, desc: currentIsOpenDisplay.desc })"
               @click="openIsOpenPicker($event)"
             >
               <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform duration-200 ease-out group-hover:scale-[1.04]"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
                 :class="isOpenUi.iconWrap"
               >
-                <UIcon :name="isOpenUi.icon" class="h-5 w-5" :class="isOpenUi.iconClass" />
+                <UIcon :name="isOpenUi.icon" class="h-3.5 w-3.5" :class="isOpenUi.iconClass" />
               </div>
-              <div class="min-w-0 flex-1 py-0.5">
-                <p
-                  class="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate leading-snug tracking-tight"
-                >
-                  {{ currentIsOpenDisplay.label }}
-                </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-snug line-clamp-1">
-                  {{ currentIsOpenDisplay.desc }}
-                </p>
-              </div>
-              <div
-                class="flex shrink-0 items-center justify-center rounded-full p-2 text-gray-400 transition-colors group-hover:text-pink-500 dark:group-hover:text-pink-400"
-              >
-                <UIcon
-                  name="i-heroicons-chevron-down"
-                  class="w-4 h-4 transition-transform duration-200 group-hover:translate-y-[1px]"
-                />
-              </div>
+              <p class="min-w-0 flex-1 truncate text-xs font-medium text-gray-900 dark:text-gray-100">
+                {{ currentIsOpenDisplay.label }}
+                <span class="ml-1 font-normal text-gray-500 dark:text-gray-400">{{ currentIsOpenDisplay.desc }}</span>
+              </p>
+              <UIcon
+                name="i-heroicons-chevron-down"
+                class="h-3.5 w-3.5 shrink-0 text-gray-400 group-hover:text-pink-500"
+              />
             </button>
           </div>
 
@@ -160,21 +152,25 @@
           />
 
           <!-- 按钮组 -->
-          <div class="flex gap-4 pt-4">
+          <div class="flex gap-3 pt-2">
             <button
               type="button"
               @click="handleCancel"
-              class="flex-1 px-6 py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-full font-bold transition-colors"
+              class="flex-1 rounded-full bg-gray-100 px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
             >
-              取消
+              {{ $t('common.cancel') }}
             </button>
             <button
               type="submit"
               :disabled="submitting || !formData.title.trim()"
-              class="flex-1 px-6 py-3 bg-qhx-primary hover:bg-qhx-primaryHover text-white rounded-full font-bold transition-colors shadow-lg shadow-qhx-primary/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              class="flex flex-1 items-center justify-center gap-2 rounded-full bg-qhx-primary px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-qhx-primaryHover disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span v-if="submitting" class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-              <span>{{ submitting ? (isEditMode ? '保存中...' : '发布中...') : (isEditMode ? '保存' : '发布') }}</span>
+              <span v-if="submitting" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+              <span>{{
+                submitting
+                  ? (isEditMode ? $t('community.saving') : $t('community.publishing'))
+                  : (isEditMode ? $t('common.save') : $t('community.publish'))
+              }}</span>
             </button>
           </div>
         </form>
@@ -286,6 +282,7 @@ const FALLBACK_TYPE_OPTIONS: optionsInterface[] = [
 
 const configStore = useConfigStore()
 const userStore = useUserStore()
+const { t } = useI18n()
 
 /** 与 userSpace / AI 一致：access_level >= 1 为正式居民 */
 const isFormalResident = computed(() => (userStore.user?.access_level ?? 0) >= 1)
@@ -315,11 +312,23 @@ function normalizeType(raw: string | undefined | null): string {
   return DEFAULT_COMMUNITY_TYPE
 }
 
-const isOpenDisplayOptions = [
-  { value: 0, label: '正式居民可见', desc: '仅正式居民在社区内可见' },
-  { value: 1, label: '开放', desc: '在社区内对他人开放展示' },
-  { value: 2, label: '仅自己可见', desc: '仅在本人视角可见' }
-] as const
+const isOpenDisplayOptions = computed(() => [
+  {
+    value: 0 as const,
+    label: t('community.is_open.resident'),
+    desc: t('community.is_open.resident_desc'),
+  },
+  {
+    value: 1 as const,
+    label: t('community.is_open.open'),
+    desc: t('community.is_open.open_desc'),
+  },
+  {
+    value: 2 as const,
+    label: t('community.is_open.private'),
+    desc: t('community.is_open.private_desc'),
+  },
+])
 
 const IS_OPEN_UI: Record<
   0 | 1 | 2,
@@ -345,10 +354,12 @@ const IS_OPEN_UI: Record<
   }
 }
 
-const isOpenSelectOptions: optionsInterface[] = isOpenDisplayOptions.map((o) => ({
-  label: o.label,
-  value: o.value
-}))
+const isOpenSelectOptions = computed((): optionsInterface[] =>
+  isOpenDisplayOptions.value.map((o) => ({
+    label: o.label,
+    value: o.value,
+  })),
+)
 
 const isEditMode = computed(() => props.communityId != null && props.communityId > 0)
 
@@ -388,6 +399,7 @@ const submitting = ref(false)
 const imagePickerRef = ref<InstanceType<typeof QhxImagePicker> | null>(null)
 const richTextEditorRef = ref<InstanceType<typeof QhxRichTextEditorType> | null>(null)
 const isOpenSelectRef = ref<InstanceType<typeof QhxSelect> | null>(null)
+const typeSelectRef = ref<InstanceType<typeof QhxSelect> | null>(null)
 const customStyleFormRef = ref<InstanceType<typeof CommunityCustomStyleForm> | null>(null)
 
 const customStyle = ref<CommunityCustomStyle>(
@@ -448,6 +460,24 @@ const showTradeTypeHint = computed(() =>
   typeOptions.value.some((o) => isTradeCommunityType(o))
 )
 
+const currentTypeLabel = computed(() => {
+  const hit = typeOptions.value.find((o) => String(o.value) === formData.value.type)
+  return hit?.label || formData.value.type || DEFAULT_COMMUNITY_TYPE
+})
+
+const defaultTypeForSelect = computed((): optionsInterface => {
+  const hit = typeOptions.value.find((o) => String(o.value) === formData.value.type)
+  return hit ?? typeOptions.value[0] ?? FALLBACK_TYPE_OPTIONS[0]
+})
+
+function openTypePicker(e: MouseEvent) {
+  typeSelectRef.value?.showPicker(e)
+}
+
+function onTypeSelect(sel: optionsInterface | { label: string; value: string | number }) {
+  formData.value.type = String(sel.value)
+}
+
 watch(
   typeOptions,
   (opts) => {
@@ -465,14 +495,14 @@ onMounted(() => {
 
 const defaultIsOpenForSelect = computed(
   (): optionsInterface =>
-    isOpenSelectOptions.find((o) => Number(o.value) === formData.value.is_open)
-    ?? isOpenSelectOptions[1]
+    isOpenSelectOptions.value.find((o) => Number(o.value) === formData.value.is_open)
+    ?? isOpenSelectOptions.value[1]
 )
 
 const currentIsOpenDisplay = computed(() => {
   const v = formData.value.is_open
-  const hit = isOpenDisplayOptions.find((o) => o.value === v)
-  return hit ?? isOpenDisplayOptions[1]
+  const hit = isOpenDisplayOptions.value.find((o) => o.value === v)
+  return hit ?? isOpenDisplayOptions.value[1]
 })
 
 const isOpenUi = computed(() => {
@@ -559,7 +589,7 @@ const fetchUpload = async (item: PickerUploadItem): Promise<string> => {
 const onUpdateFiles = (files: File[]) => {
   if (imagePickerRef.value && imagePickerRef.value.previewImages.length > 9) {
     toast.add({
-      title: '最多只能上传9张图片',
+      title: t('community.max_images'),
       icon: 'i-heroicons-exclamation-circle',
       color: 'orange'
     })
@@ -578,7 +608,7 @@ const handleCancel = () => {
 const handleSubmit = async () => {
   if (!formData.value.title.trim()) {
     toast.add({
-      title: '请输入标题',
+      title: t('community.enter_title'),
       icon: 'i-heroicons-exclamation-circle',
       color: 'orange'
     })
@@ -587,7 +617,7 @@ const handleSubmit = async () => {
 
   if (!richTextEditorRef.value || richTextEditorRef.value.isEmpty) {
     toast.add({
-      title: '请输入内容',
+      title: t('community.enter_content'),
       icon: 'i-heroicons-exclamation-circle',
       color: 'orange'
     })
@@ -600,7 +630,7 @@ const handleSubmit = async () => {
     const currentUserId = props.userId || userStore.user?.user_id
     if (!currentUserId) {
       toast.add({
-        title: '请先登录',
+        title: t('common.please_login'),
         icon: 'i-heroicons-exclamation-circle',
         color: 'red'
       })
@@ -625,8 +655,8 @@ const handleSubmit = async () => {
         imgList = await Promise.all(uploadPromises)
       } catch (error) {
         toast.add({
-          title: '图片上传失败',
-          description: '请检查图片后重试',
+          title: t('community.upload_failed'),
+          description: t('community.upload_retry'),
           icon: 'i-heroicons-x-circle',
           color: 'red'
         })
@@ -645,8 +675,8 @@ const handleSubmit = async () => {
           stylePayload.background = await fetchUpload(bgImg as { file?: File; url: string })
         } catch {
           toast.add({
-            title: '背景图上传失败',
-            description: '请检查图片后重试',
+            title: t('community.bg_upload_failed'),
+            description: t('community.upload_retry'),
             icon: 'i-heroicons-x-circle',
             color: 'red'
           })
@@ -683,7 +713,7 @@ const handleSubmit = async () => {
       }
       community = await updateCommunity(updateParams)
       toast.add({
-        title: '保存成功',
+        title: t('community.save_success'),
         icon: 'i-heroicons-check-circle',
         color: 'green'
       })
@@ -704,9 +734,9 @@ const handleSubmit = async () => {
           })
         } catch (foreignErr: unknown) {
           console.error('关联外键失败:', foreignErr)
-          const msg = foreignErr instanceof Error ? foreignErr.message : '请稍后在帖子中手动关联'
+          const msg = foreignErr instanceof Error ? foreignErr.message : t('community.foreign_link_manual')
           toast.add({
-            title: '帖子已发布，但关联失败',
+            title: t('community.foreign_link_failed'),
             description: msg,
             icon: 'i-heroicons-exclamation-triangle',
             color: 'orange'
@@ -714,7 +744,7 @@ const handleSubmit = async () => {
         }
       }
       toast.add({
-        title: '发布成功',
+        title: t('community.publish_success'),
         icon: 'i-heroicons-check-circle',
         color: 'green'
       })
@@ -725,9 +755,9 @@ const handleSubmit = async () => {
     }
   } catch (error: unknown) {
     console.error(isEditMode.value ? '保存失败:' : '发布失败:', error)
-    const errorMessage = error instanceof Error ? error.message : '请稍后重试'
+    const errorMessage = error instanceof Error ? error.message : t('common.retry')
     toast.add({
-      title: isEditMode.value ? '保存失败' : '发布失败',
+      title: isEditMode.value ? t('community.save_failed') : t('community.publish_failed'),
       description: errorMessage,
       icon: 'i-heroicons-x-circle',
       color: 'red'

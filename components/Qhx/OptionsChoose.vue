@@ -277,7 +277,7 @@ defineExpose({
           </div>
           <UButton
             color="primary"
-            class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 text-white shadow-md shadow-pink-500/30 transition-all duration-200 shrink-0"
+            class="bg-qhx-primary hover:bg-qhx-primaryHover text-white shadow-md shadow-qhx-primary/30 transition-all duration-200 shrink-0"
             @click="confirm"
           >
             {{ confirmText }}

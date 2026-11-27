@@ -1,11 +1,41 @@
 /**
- * uni-app App / Html5Plus 内嵌 WebView：将网络图片保存到系统相册。
- * 优先 window.uni.downloadFile + saveImageToPhotosAlbum，否则 plus.downloader + plus.gallery.save。
+ * 将网络图片保存到系统相册 / 本地下载。
+ * - Html5Plus（uni）：uni.downloadFile + saveImageToPhotosAlbum，或 plus.gallery
+ * - iOS / Android 原生壳：LoYanSheBridge `saveImage`（仅 *.lolitalibrary.com https）
+ * - 普通浏览器：fetch 下载；iOS Safari 失败时新开页长按保存
  */
+import {
+  canUseNativeSaveImage,
+  ensureNativeSaveImageListeners,
+  normalizeSaveImageUrl,
+  saveImageViaNativeBridge,
+} from '@/utils/nativeSaveImage'
+import {
+  hasAndroidNativeBridge,
+  hasIosNativeBridge,
+  isAndroidWebview,
+  isIosWebview,
+} from '@/utils/nativeShell'
 
 export function isHtml5PlusWebView(): boolean {
   if (import.meta.server || typeof navigator === 'undefined') return false
   return navigator.userAgent.includes('Html5Plus')
+}
+
+/** Html5Plus 或已声明 saveImage 能力的 iOS / Android 壳 */
+export function canSaveImageToAlbum(): boolean {
+  if (isHtml5PlusWebView()) return true
+  return canUseNativeSaveImage()
+}
+
+/**
+ * 是否按 App 壳展示「保存到相册」等文案。
+ * 含 uni Html5Plus，以及 iOS / Android 原生 WebView（即便尚未回 capability，也会尝试桥接）。
+ */
+export function isAlbumSaveAppShell(): boolean {
+  if (isHtml5PlusWebView()) return true
+  if (canUseNativeSaveImage()) return true
+  return isIosWebview() || isAndroidWebview()
 }
 
 type PlusDownloaderTask = { start: () => void }
@@ -180,6 +210,14 @@ export async function saveImageInBrowser(
 
 export type SaveImageResult = 'album' | 'download' | 'opened'
 
+function shouldTryNativeSaveBridge(): boolean {
+  if (canUseNativeSaveImage()) return true
+  // 壳内有桥但尚未声明能力：尝试一次，短超时后由 nativeSaveImage 标为 unsupported
+  if (isHtml5PlusWebView()) return false
+  if (isIosWebview() || isAndroidWebview()) return hasIosNativeBridge() || hasAndroidNativeBridge()
+  return false
+}
+
 /**
  * 按环境保存图片：App WebView 写入相册，浏览器触发下载或打开新页。
  */
@@ -187,16 +225,41 @@ export async function saveImageFromUrl(
   url: string,
   options?: SaveNetworkImageToAlbumOptions
 ): Promise<SaveImageResult> {
+  const u = url.trim()
+  if (!u) throw new Error('图片地址为空')
+
   if (isHtml5PlusWebView()) {
-    await saveNetworkImageToAlbum(url, options)
+    await saveNetworkImageToAlbum(u, options)
     return 'album'
   }
-  const result = await saveImageInBrowser(url, options?.filename)
+
+  if (shouldTryNativeSaveBridge()) {
+    ensureNativeSaveImageListeners()
+    const safeUrl = normalizeSaveImageUrl(u)
+    if (!safeUrl) {
+      throw new Error('仅支持保存 lolitalibrary.com 域名下的 https 图片')
+    }
+    try {
+      await saveImageViaNativeBridge(safeUrl)
+      return 'album'
+    } catch (e) {
+      // 旧版无 saveImage：回退浏览器策略
+      const msg = e instanceof Error ? e.message : String(e)
+      if (msg.includes('不支持保存到相册')) {
+        console.warn('[saveImageFromUrl] 原生无 saveImage，回退浏览器', e)
+      } else {
+        throw e
+      }
+    }
+  }
+
+  const result = await saveImageInBrowser(u, options?.filename)
   return result
 }
 
 /**
  * 将可访问的图片 URL 保存到相册。成功 resolve；失败 throw Error。
+ * Html5Plus 走 uni/plus；iOS/Android 走 LoYanSheBridge saveImage（域名白名单）。
  */
 export async function saveNetworkImageToAlbum(
   url: string,
@@ -209,6 +272,20 @@ export async function saveNetworkImageToAlbum(
   if (!u) {
     throw new Error('图片地址为空')
   }
+
+  if (!isHtml5PlusWebView() && shouldTryNativeSaveBridge()) {
+    const safeUrl = normalizeSaveImageUrl(u)
+    if (!safeUrl) {
+      throw new Error('仅支持保存 lolitalibrary.com 域名下的 https 图片')
+    }
+    await saveImageViaNativeBridge(safeUrl)
+    return
+  }
+
+  if (!isHtml5PlusWebView()) {
+    throw new Error('当前环境不支持直接写入相册')
+  }
+
   let ok = false
   try {
     ok = await trySaveWithGlobalUni(u)

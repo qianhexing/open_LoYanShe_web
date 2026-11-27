@@ -147,7 +147,8 @@ const isAlbumPublic = (item: Album) => (item.is_private ?? 1) === 0
 
 const canEditAlbum = (item: Album) => isAlbumOwned(item)
 
-const canDeleteAlbum = (item: Album) => isAlbumOwned(item) && !isAlbumPublic(item)
+/** 自己创建的均可删（含已公开）；公开仅锁编辑内容 */
+const canDeleteAlbum = (item: Album) => isAlbumOwned(item)
 
 const hasAlbumCardActions = (item: Album) =>
   canEditAlbum(item) || canDeleteAlbum(item) || isAlbumSubscribed(item)
@@ -325,7 +326,7 @@ useHead({
             <div class="col-span-2">
               <div class="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600">
                 <div
-                  class="progress-fill h-full rounded-full bg-gradient-to-r from-pink-500 to-purple-500 dark:from-pink-400 dark:to-purple-400"
+                  class="progress-fill h-full rounded-full bg-qhx-primary"
                   :style="{ width: `${achievementStats.progress}%` }"
                 />
               </div>
@@ -415,7 +416,15 @@ useHead({
                 已完成
               </div>
 
-              <div v-if="isAlbumSubscribed(item)" class="album-subscribed-badge">
+              <div v-if="item.is_delisted" class="album-delisted-badge">
+                <UIcon name="i-heroicons-archive-box-x-mark" class="h-3 w-3" />
+                原作者已下架
+              </div>
+
+              <div
+                v-else-if="isAlbumSubscribed(item)"
+                class="album-subscribed-badge"
+              >
                 <UIcon name="i-heroicons-bookmark" class="h-3 w-3" />
                 已订阅
               </div>
@@ -532,6 +541,12 @@ useHead({
             </p>
             <p class="mt-1 text-xs leading-relaxed text-red-700 dark:text-red-300/90">
               将永久删除该成就簿及其全部子目标与打卡记录，请谨慎操作。
+            </p>
+            <p
+              v-if="pendingDeleteItem && isAlbumPublic(pendingDeleteItem)"
+              class="mt-1 text-xs leading-relaxed text-red-700 dark:text-red-300/90"
+            >
+              该成就簿已公开：删除后将从成就市场下架；已添加的用户仍可继续查看与打卡。
             </p>
           </div>
           <p class="text-sm leading-relaxed text-gray-600 dark:text-gray-400">
@@ -782,6 +797,23 @@ useHead({
 
 .album-delete-btn:hover {
   background: rgba(185, 28, 28, 0.96);
+}
+
+.album-delisted-badge {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.65rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  background: rgba(100, 116, 139, 0.92);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(100, 116, 139, 0.35);
 }
 
 .album-subscribed-badge {

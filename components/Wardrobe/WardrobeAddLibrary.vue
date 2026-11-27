@@ -53,13 +53,14 @@
 			<!-- 底部按钮 -->
 			<div class="flex-shrink-0 px-4 py-3 md:py-4 border-t border-gray-200 dark:border-gray-700">
 				<div class="flex justify-center">
-					<UButton
-						:loading="is_load"
+					<button
+						type="button"
+						class="inline-flex w-full items-center justify-center rounded-full bg-qhx-primary px-4 py-2 text-sm font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50 md:w-1/2"
+						:disabled="is_load"
 						@click="add"
-						class="w-full md:w-1/2 bg-[#007aff] hover:bg-[#007aff]/90 text-white font-medium py-2.5 md:py-3 text-sm md:text-base"
 					>
 						确定
-					</UButton>
+					</button>
 				</div>
 			</div>
 		</div>

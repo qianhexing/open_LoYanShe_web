@@ -103,9 +103,9 @@
 </template>
 
 <script setup lang="ts">
-import { uploadImageToTemp } from '@/api/index'
+import { uploadTempFileToOSS } from '@/utils/ossUpload'
 import QhxModal from '@/components/Qhx/Modal.vue'
-import { isHtml5PlusWebView, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
+import { isAlbumSaveAppShell, useSaveNetworkImageToAlbum } from '@/composables/useSaveNetworkImageToAlbum'
 import { BASE_IMG } from '@/utils/ipConfig'
 import {
   drawAlbumCoverShareCanvas,
@@ -128,7 +128,7 @@ const errorMsg = ref('')
 const serverRelativeUrl = ref('')
 const showSharePreviewModal = ref(false)
 
-const isAppWebView = computed(() => isHtml5PlusWebView())
+const isAppWebView = computed(() => isAlbumSaveAppShell())
 
 const previewSrc = computed(() => {
   const rel = serverRelativeUrl.value.trim()
@@ -181,7 +181,7 @@ async function generateAndUpload() {
       return
     }
     const file = new File([blob], `album-cover-${Date.now()}.jpg`, { type: 'image/jpeg' })
-    const res = await uploadImageToTemp(file)
+    const res = await uploadTempFileToOSS(file)
     if (!res?.file_url) {
       errorMsg.value = '上传失败：未返回地址'
       toast.add({ title: '上传失败，请稍后重试', icon: 'i-heroicons-x-circle', color: 'red' })

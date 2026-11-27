@@ -35,6 +35,8 @@
 | 打卡（新增） | `POST /album/foregin/insert` |
 | 打卡（更新） | `POST /album/foregin/update` |
 | 成就统计 | `POST /album/achievement/stats` |
+| 打分广场 | `POST /album/scoreSquare`（传 `album_id`）；前端页 `/album/score/{id}` |
+| 查询/提交评分 | `POST /score/one`、`/score/insert`（`type: album`） |
 
 ---
 
@@ -265,7 +267,7 @@ POST /album/update
 **注意：**
 
 - 改为私有（`is_private: 1`）会自动清除所有用户的订阅
-- 作者删除母相册后，订阅者无法再查看
+- 作者删除母相册后：市场下架；已订阅用户仍可查看与打卡（`is_delisted: true`）
 
 ---
 
