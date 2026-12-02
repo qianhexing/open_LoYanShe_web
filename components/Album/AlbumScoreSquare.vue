@@ -8,6 +8,7 @@ import dayjs from 'dayjs'
 import { useEventListener } from '@vueuse/core'
 import {
   getAlbumScoreSquare,
+  type AlbumScoreSquareCheckIn,
   type AlbumScoreSquareItem,
 } from '@/api/album'
 import { getScoreOne, insertScore } from '@/api/score'
@@ -22,6 +23,10 @@ import {
   getAlbumScoreCaption,
   parseAlbumScoreLabels,
 } from '@/utils/albumScore'
+import {
+  albumForeignPosterPath,
+  isAlbumForeignLiveCover,
+} from '@/utils/albumForeignCover'
 import type { Album, AlbumScoreLabel } from '@/types/api'
 
 const props = defineProps<{
@@ -150,6 +155,11 @@ function checkInImgUrl(path: string | null | undefined) {
   if (!path) return ''
   if (/^https?:\/\//i.test(path)) return path
   return `${BASE_IMG}${path.replace(/^\//, '')}${squareImgParams.value}`
+}
+
+/** 打卡格子的封面：优先第一张打卡图（实况取海报），否则用成就簿封面 */
+function checkInCoverPath(checkIn: AlbumScoreSquareCheckIn): string | null {
+  return albumForeignPosterPath(checkIn.album_foreign?.cover) || checkIn.album_cover || null
 }
 
 function formatDate(date: string | null | undefined) {
@@ -674,14 +684,19 @@ async function submitScore(score: number) {
                   >
                     <div class="relative mx-auto w-full overflow-hidden rounded-[10px] shadow-sm bg-gray-100 dark:bg-gray-800 ass-cover">
                       <img
-                        v-if="checkIn.album_foreign?.cover || checkIn.album_cover"
-                        :src="checkInImgUrl(checkIn.album_foreign?.cover || checkIn.album_cover)"
+                        v-if="checkInCoverPath(checkIn)"
+                        :src="checkInImgUrl(checkInCoverPath(checkIn))"
                         :alt="checkIn.album_title || ''"
                         class="absolute inset-0 h-full w-full object-cover pointer-events-none select-none"
                         loading="lazy"
                         decoding="async"
                         draggable="false"
                       >
+                      <span
+                        v-if="isAlbumForeignLiveCover(checkIn.album_foreign?.cover)"
+                        class="pointer-events-none absolute left-1 top-1 z-[2] rounded bg-black/55 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"
+                        aria-hidden="true"
+                      >LIVE</span>
                     </div>
                     <p class="mt-1 px-0.5 text-center text-[11px] leading-tight line-clamp-1 min-h-[1rem] text-gray-600 dark:text-gray-300">
                       {{ checkIn.album_title || ' ' }}

@@ -67,6 +67,41 @@ export function writeCachedCommunityPostIsOpen(key: string, value: number): void
   }
 }
 
+/**
+ * 发帖 `#` 插图鉴功能提示版本。
+ * 文案或能力有更新时只抬高此数字，已提示过的用户会再次弹出。
+ */
+export const COMMUNITY_POST_HASH_TIP_VERSION = 2
+
+/** localStorage 存已看过的提示版本号 */
+export const COMMUNITY_POST_HASH_TIP_STORAGE_KEY = 'loyanshe-community-post-hash-tip-version'
+
+/** 当前版本尚未提示过则返回 true */
+export function shouldShowCommunityPostHashTip(): boolean {
+  if (!import.meta.client || typeof localStorage === 'undefined') return false
+  try {
+    const raw = localStorage.getItem(COMMUNITY_POST_HASH_TIP_STORAGE_KEY)
+    const seen = raw == null || raw === '' ? 0 : Number(raw)
+    if (!Number.isFinite(seen)) return true
+    return seen < COMMUNITY_POST_HASH_TIP_VERSION
+  } catch {
+    return true
+  }
+}
+
+/** 将当前提示版本写入缓存，下次同版本不再弹出 */
+export function markCommunityPostHashTipSeen(): void {
+  if (!import.meta.client || typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(
+      COMMUNITY_POST_HASH_TIP_STORAGE_KEY,
+      String(COMMUNITY_POST_HASH_TIP_VERSION)
+    )
+  } catch {
+    /* 忽略无痕模式等写入失败 */
+  }
+}
+
 /** 从任意来源规范化出 foreign 参数（完整对象优先于 pk_id + pk_type） */
 export function resolveCommunityPostForeignPk(
   foreignPk: CommunityPostForeignContext | null | undefined,

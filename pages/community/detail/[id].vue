@@ -31,7 +31,11 @@ import {
   toAbsoluteMediaUrl,
 } from '@/utils/communityLiveMedia'
 import CommunityLiveThumb from '@/components/community/CommunityLiveThumb.vue'
-import { nativeReloadHome, navigateBackInShell } from '@/utils/nativeShell'
+import {
+  nativeReloadHome,
+  nativeMarkPendingRefresh,
+  navigateBackInShell,
+} from '@/utils/nativeShell'
 
 const CommunityCommentModal = defineAsyncComponent(
   () => import('@/components/community/CommentModal.vue'),
@@ -53,6 +57,9 @@ const AchievementBadgePhysics = defineAsyncComponent(
 )
 const ReportModal = defineAsyncComponent(
   () => import('@/components/report/ReportModal.vue'),
+)
+const PrivacyUnavailablePanel = defineAsyncComponent(
+  () => import('@/components/privacy/PrivacyUnavailablePanel.vue'),
 )
 
 /** 空闲时执行，避免挡住首屏（WebView 友好） */
@@ -114,6 +121,29 @@ watch(
   },
   { immediate: true },
 )
+
+const isContentUnavailable = computed(() => Boolean(detail.value?.content_unavailable))
+const canRestorePrivacyView = computed(
+  () => isContentUnavailable.value && Boolean(detail.value?.is_black),
+)
+const privacyRestoreLoading = ref(false)
+
+async function restorePrivacyView() {
+  const uid = authorUserId.value
+  if (!uid || privacyRestoreLoading.value) return
+  privacyRestoreLoading.value = true
+  try {
+    // insertBlack 为切换：已拉黑则取消
+    await insertBlack({ balck_user: uid, pk_type: BlackPkType.User })
+    showToast({ title: t('privacy.restore_success'), color: 'green' })
+    await refreshNuxtData(`community-detail-${id}`)
+  } catch (err) {
+    console.error('恢复查看失败:', err)
+    showToast({ title: t('report.block_failed'), color: 'red' })
+  } finally {
+    privacyRestoreLoading.value = false
+  }
+}
 
 /** 底栏评论数：评论区加载后回填；发评成功时刷新 */
 const commentTotal = ref(0)
@@ -317,9 +347,9 @@ const communityAuthorMoreMenuItems = computed((): CommunityAuthorMoreMenuItem[] 
     },
     {
       key: 'block',
-      label: t('report.block_user'),
-      desc: t('report.block_user_desc'),
-      icon: 'i-heroicons-no-symbol',
+      label: t('privacy.restrict_view'),
+      desc: t('privacy.restrict_view_desc'),
+      icon: 'i-heroicons-eye-slash',
       iconBgClass: 'bg-red-500',
       run: () => {
         communityBlockModalOpen.value = true
@@ -388,9 +418,13 @@ async function handleCommunityBlock() {
         from_pk_id: cid,
       })
     }
-    showToast({ title: t('report.block_success'), color: 'green' })
+    showToast({ title: t('privacy.restrict_success'), color: 'green' })
     communityBlockModalOpen.value = false
-    navigateAfterCommunityDelete()
+    // 限制后 feed 需刷掉对方内容：mark + 回列表
+    nativeMarkPendingRefresh({ pages: ['home'], reset: false })
+    nativeReloadHome({ reset: false })
+    if (navigateBackInShell()) return
+    void navigateTo('/community', { replace: true })
   } catch (err) {
     console.error('拉黑失败:', err)
     showToast({ title: t('report.block_failed'), color: 'red' })
@@ -400,7 +434,8 @@ async function handleCommunityBlock() {
 }
 
 function navigateAfterCommunityDelete() {
-  // 原生主页保页重拉；关壳用 plain back（BackAndReload 只刷外链 H5）
+  // mark 待刷 + 即时 reloadHome 保页；关壳后 Tab/首页可见时再消费
+  nativeMarkPendingRefresh({ pages: ['home'], reset: false })
   nativeReloadHome({ reset: false })
   if (navigateBackInShell()) return
   void navigateTo('/community', { replace: true })
@@ -779,9 +814,20 @@ useHead({
       <p class="mt-4 text-sm tracking-widest text-pink-400">加载中...</p>
     </div>
 
+    <div
+      v-else-if="detail && isContentUnavailable"
+      class="relative z-[1] mx-auto max-w-lg px-3 py-6"
+    >
+      <PrivacyUnavailablePanel
+        :can-restore="canRestorePrivacyView"
+        :restoring="privacyRestoreLoading"
+        @restore="restorePrivacyView"
+      />
+    </div>
+
     <!-- 主题背景：固定铺满视口，不随内容滚动（关联场景全屏 iframe 时不展示）；有图时等预加载完再换 -->
     <div
-      v-if="pageBackgroundStyle.background && !(detail && detail.sence_id)"
+      v-if="!isContentUnavailable && pageBackgroundStyle.background && !(detail && detail.sence_id)"
       class="pointer-events-none fixed inset-0 z-0"
       :style="pageBackgroundStyle"
       aria-hidden="true"
@@ -793,7 +839,7 @@ useHead({
       :style="{ height: `${config.statusBarHeight}px` }"
     /> -->
 
-    <div class="relative z-[1]">
+    <div v-if="detail && !isContentUnavailable" class="relative z-[1]">
       <!-- 关联场景：与服饰详情一致，全屏场景 iframe + 可拖拽抽屉承载正文与评论 -->
       <template v-if="detail && detail.sence_id">
         <div class="fixed inset-0 w-screen h-screen z-0 bg-qhx-bg-card">
@@ -1056,7 +1102,7 @@ useHead({
     </div>
 
     <CommunityDetailActionBar
-      v-if="detail"
+      v-if="detail && !isContentUnavailable"
       :community-id="detail.community_id"
       :good-count="detail.good_count ?? 0"
       :collect-count="detail.collect_count ?? 0"
@@ -1067,7 +1113,7 @@ useHead({
 
     <!-- 全屏徽章：idle 后再挂载物理引擎，避免抢首屏 -->
     <div
-      v-if="hasPostDisplayBadges && badgePhysicsReady"
+      v-if="!isContentUnavailable && hasPostDisplayBadges && badgePhysicsReady"
       class="pointer-events-none fixed inset-x-0 top-0 z-[110] overflow-hidden"
       :class="
         detail
@@ -1149,10 +1195,10 @@ useHead({
     >
       <div class="p-6 w-[400px] max-md:w-[90vw] bg-white dark:bg-gray-800 rounded-xl shadow-lg">
         <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-          {{ t('report.block_confirm_title') }}
+          {{ t('privacy.restrict_confirm_title') }}
         </h3>
         <p class="text-gray-600 dark:text-gray-300 mb-6">
-          {{ t('report.block_confirm') }}
+          {{ t('privacy.restrict_confirm') }}
         </p>
         <div class="flex gap-3 justify-end">
           <button
@@ -1169,14 +1215,14 @@ useHead({
             :disabled="communityBlockLoading"
             @click="handleCommunityBlock"
           >
-            {{ communityBlockLoading ? t('common.loading') : t('report.block_user') }}
+            {{ communityBlockLoading ? t('common.loading') : t('privacy.restrict_view') }}
           </button>
         </div>
       </div>
     </QhxModal>
 
     <ReportModal
-      v-if="detail"
+      v-if="detail && !isContentUnavailable"
       v-model="communityReportOpen"
       :pk-id="detail.community_id"
       :pk-type="ReportPkType.Community"

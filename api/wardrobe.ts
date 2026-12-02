@@ -472,6 +472,8 @@ export async function getWardrobeVisualization(
 export interface ClothesSearchParams extends PaginationParams {
   filter_list?: Array<{ field: string; op: string; value: string | number | Record<string, unknown> }>
   wardrobe_id?: number[]
+  /** 与衣柜 sort_type 一致；1=购入/创建时间新→旧；不传默认同 1 */
+  sort_type?: number
 }
 
 interface ClothesSearchResponse {

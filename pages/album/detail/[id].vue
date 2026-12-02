@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { getAlbumList, getAlbumDetail } from '@/api/album'
 import { BASE_IMG } from '@/utils/ipConfig'
+import { toAbsoluteMediaUrl } from '@/utils/communityLiveMedia'
+import {
+  albumForeignLiveVideoPath,
+  albumForeignPosterPath,
+} from '@/utils/albumForeignCover'
 import { parseRichText } from '@/utils/public'
 import type { RichNode } from '@/utils/public'
 import type AlbumForeignAddEdit from '@/components/Album/AlbumForeignAddEdit.vue'
 import AlbumDialCarousel from '@/components/Album/AlbumDialCarousel.vue'
 import AlbumForeignAchieveDisplay from '@/components/Album/AlbumForeignAchieveDisplay.vue'
 import AlbumCoverShareImage from '@/components/Album/AlbumCoverShareImage.vue'
+import CommunityLiveThumb from '@/components/community/CommunityLiveThumb.vue'
 import type { AlbumDialSlide } from '@/components/Album/AlbumDialCarousel.vue'
 import type { Album, AblumForeign } from '@/types/api'
 import type { AlbumCoverSharePayload } from '@/utils/albumShareCanvas'
@@ -58,6 +64,7 @@ const dialSlides = computed<AlbumDialSlide[]>(() => {
     id: item.album_id,
     title: item.album_title,
     image: getCoverImage(item),
+    video: getCoverVideoPath(item) ?? undefined,
     locked: !item.album_foreign
   }))
 
@@ -184,21 +191,22 @@ const refreshData = async () => {
   await Promise.all([fetchAlbumDetail(), fetchAllAlbumItems()])
 }
 
+/** 展示用海报路径（实况取同名 jpg，避免把 mp4 当图片加载） */
 const getCoverImagePath = (item: ExtendedAlbum): string => {
-  const cover = item.album_foreign?.cover
-  if (cover) {
-    if (Array.isArray(cover) && cover.length > 0) {
-      return cover[0]
-    }
-    if (typeof cover === 'string') {
-      return cover.split(',')[0] || ''
-    }
-  }
-  return item.album_cover || 'static/plan_cover/default.jpg'
+  return (
+    albumForeignPosterPath(item.album_foreign?.cover) ||
+    item.album_cover ||
+    'static/plan_cover/default.jpg'
+  )
 }
 
 const getCoverImage = (item: ExtendedAlbum): string => {
   return BASE_IMG + getCoverImagePath(item)
+}
+
+/** 第一张打卡封面为实况时的视频相对路径 */
+const getCoverVideoPath = (item: ExtendedAlbum): string | null => {
+  return albumForeignLiveVideoPath(item.album_foreign?.cover)
 }
 
 const clockInSuccess = () => {
@@ -284,7 +292,17 @@ useHead({
         style="aspect-ratio: 3/4"
         @click="activeAlbumItem && !activeAlbumItem.album_foreign && clockIn(activeAlbumItem)"
       >
+        <CommunityLiveThumb
+          v-if="activeSlide.video"
+          :key="activeSlide.video"
+          :poster-src="activeSlide.image"
+          :video-src="toAbsoluteMediaUrl(activeSlide.video)"
+          :alt="activeSlide.title"
+          :active="true"
+          media-class="h-full w-full object-cover"
+        />
         <img
+          v-else
           :src="activeSlide.image"
           :alt="activeSlide.title"
           class="h-full w-full object-cover"

@@ -4,7 +4,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 export interface AlbumDialSlide {
   id: string | number
   title: string
+  /** 展示用图（实况为海报 jpg） */
   image: string
+  /** 实况视频相对路径（mp4）；有则详情大图可播放 */
+  video?: string
   locked?: boolean
   isCover?: boolean
 }

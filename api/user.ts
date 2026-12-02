@@ -251,6 +251,8 @@ interface BindEmailParams {
  * **响应体：** 与 `PaginationResponse<User>` 一致（`rows` + `count`）
  * - 每条 `User` 建议至少包含：`user_id`（number）、`user_name`、`user_face`（可为相对路径，前端会拼 CDN）
  *
+ * **检索范围：** 全站用户昵称搜索（不再限制「必须关注」；由服务端保证）。
+ *
  * **前端落库 HTML 形态（Tiptap 默认）：**
  * `<span data-type="mention" data-id="{user_id}" data-label="{user_name}" class="mention" ...>@昵称</span>`
  * 服务端可用 `data-id` 解析被艾特用户，做通知、计数等。

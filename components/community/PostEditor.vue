@@ -43,8 +43,9 @@
               :max-height="embedded ? editorMaxHeightEmbedded : editorMaxHeight"
               :enable-image-upload="true"
               :enable-topic="false"
+              :hash-insert-kinds="['library']"
               :enable-emoji="true"
-              :enable-mention="false"
+              :enable-mention="true"
               :enable-internal-link="true"
               ref="richTextEditorRef"
             />
@@ -177,11 +178,46 @@
       </div>
     </div>
 
+    <!-- # 插图鉴功能提示：按版本号缓存，升版本后再弹 -->
+    <QhxModal v-model="showHashTip" :z-index="220" :close-on-backdrop="true">
+      <div
+        class="w-[min(100vw-2rem,22rem)] rounded-2xl border border-pink-100 bg-white p-5 shadow-xl dark:border-pink-900/40 dark:bg-gray-800"
+        role="dialog"
+        :aria-label="$t('community.hash_tip_title')"
+      >
+        <div class="mb-3 flex items-start gap-3">
+          <div
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-qhx-primary/10 ring-1 ring-inset ring-qhx-primary/20"
+            aria-hidden="true"
+          >
+            <UIcon name="material-symbols:tag-rounded" class="h-5 w-5 text-qhx-primary" />
+          </div>
+          <div class="min-w-0 pt-0.5">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {{ $t('community.hash_tip_title') }}
+            </h3>
+            <p class="mt-1.5 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+              {{ $t('community.hash_tip_body') }}
+            </p>
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
+            @click="dismissHashTip"
+          >
+            {{ $t('community.hash_tip_got_it') }}
+          </button>
+        </div>
+      </div>
+    </QhxModal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import QhxModal from '@/components/Qhx/Modal.vue'
 import type QhxRichTextEditorType from '@/components/Qhx/RichTextEditor.vue'
 
 /** 发帖壳与 tiptap 拆开，挂载 PostEditor 后再拉 RichTextEditor */
@@ -214,7 +250,9 @@ import type { CommunityCustomStyle } from '@/utils/communityCustomStyle'
 import {
   parseCommunityPostIsOpenValue,
   readCachedCommunityPostIsOpen,
-  writeCachedCommunityPostIsOpen
+  writeCachedCommunityPostIsOpen,
+  shouldShowCommunityPostHashTip,
+  markCommunityPostHashTipSeen
 } from '@/utils/communityPost'
 
 interface Props {
@@ -489,8 +527,43 @@ watch(
   { immediate: true }
 )
 
+const showHashTip = ref(false)
+let hashTipTimer: ReturnType<typeof setTimeout> | null = null
+
+function dismissHashTip() {
+  markCommunityPostHashTipSeen()
+  showHashTip.value = false
+}
+
+function scheduleHashTip() {
+  if (!import.meta.client) return
+  if (!shouldShowCommunityPostHashTip()) return
+  if (hashTipTimer) clearTimeout(hashTipTimer)
+  // 等发帖壳（弹窗/整页）先落稳再弹，避免叠层动画打架
+  hashTipTimer = setTimeout(() => {
+    hashTipTimer = null
+    if (!shouldShowCommunityPostHashTip()) return
+    showHashTip.value = true
+  }, 480)
+}
+
+watch(showHashTip, (open, prev) => {
+  // 点遮罩关闭时也写入版本缓存
+  if (prev === true && open === false) {
+    markCommunityPostHashTipSeen()
+  }
+})
+
 onMounted(() => {
   void configStore.getConfig()
+  scheduleHashTip()
+})
+
+onUnmounted(() => {
+  if (hashTipTimer) {
+    clearTimeout(hashTipTimer)
+    hashTipTimer = null
+  }
 })
 
 const defaultIsOpenForSelect = computed(

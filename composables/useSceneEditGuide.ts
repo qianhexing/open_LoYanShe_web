@@ -36,11 +36,11 @@ export function useSceneEditGuide(options: {
   watch(
     [options.sceneLoading, options.editMode, options.addMode],
     ([loading]) => {
-      if (!loading) {
-        nextTick(() => {
-          requestAnimationFrame(() => tryOpenGuide())
-        })
-      }
+      // SSR 无 requestAnimationFrame；immediate watch 也会在服务端跑一遍
+      if (!import.meta.client || loading) return
+      nextTick(() => {
+        requestAnimationFrame(() => tryOpenGuide())
+      })
     },
     { immediate: true }
   )

@@ -28,6 +28,7 @@ import { getLibraryVideo } from '@/api/library'
 import { buildHumanPlatformNav } from '@/utils/humanPlatformNav'
 import {
   isIosWebview,
+  nativeMarkPendingRefresh,
   navigateBackInShell,
   openInNativeShell,
 } from '@/utils/nativeShell'
@@ -819,6 +820,8 @@ const confirmDelete = async () => {
       color: 'green'
     })
 
+    // 衣柜 Tab 根可能被盖住：先 mark，关壳可见时再刷；并行 BackAndReload 兜底上一层
+    nativeMarkPendingRefresh({ pages: ['wardrobe'] })
     if (!navigateBackInShell({ reload: true })) {
       router.back()
     }
@@ -2713,6 +2716,7 @@ const showEditPlan = async (e?: MouseEvent) => {
                         <QhxDateTimePicker
                           v-model="lastDressInput"
                           mode="date"
+                          primary-border
                           :enable-time-picker="true"
                           format="YYYY-MM-DD HH:mm:ss"
                           :placeholder="t('clothes.detail.select_last_wear')"
@@ -3510,6 +3514,7 @@ const showEditPlan = async (e?: MouseEvent) => {
                         <QhxDateTimePicker
                           v-model="lastDressInput"
                           mode="date"
+                          primary-border
                           :enable-time-picker="true"
                           format="YYYY-MM-DD HH:mm:ss"
                           :placeholder="t('clothes.detail.select_last_wear')"

@@ -104,7 +104,12 @@ applyTabBarHeightFromQuery(
 }
 
 // App 壳 / 已标记原生壳：setup 即放开子页，避免多等一轮 onMounted
-const layoutReady = ref(isAppShellQuery() || (process.client && isNativeAppShell()))
+// SSR 页水合首帧须与服务端一致：服务端读不到 sessionStorage，只认 query
+const nuxtApp = useNuxtApp()
+const layoutReady = ref(
+  isAppShellQuery() ||
+    (process.client && !nuxtApp.payload.serverRendered && isNativeAppShell()),
+)
 provide('layoutReady', layoutReady)
 
 // 用户信息：不阻塞 layout 树；token 已写入 store，后台拉详情

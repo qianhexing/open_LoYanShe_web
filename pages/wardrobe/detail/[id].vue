@@ -24,6 +24,7 @@ import {
   isIosWebview,
   navigateBackInShell,
   openInNativeShell,
+  subscribeNativeReload,
 } from '@/utils/nativeShell'
 import {
   isCommunityLivePath,
@@ -303,24 +304,42 @@ const moreMenuPosition = ref({ x: 0, y: 0 })
 let uni: any;
 const configStore = useConfigStore()
 const port = computed(() => configStore.getPort())
-// 监听port变化
-watch(port, (newVal) => {
-  if (newVal) {
-    newVal.onmessage = (e) => {
-      const message = JSON.parse(e.data)
-      if (message.type === 'reload') {
-        reload()
+
+/** 原生 / Uni 下行 reload：短防抖，避免 port 转发 + loyanshe-native 双通道各打一次 */
+const reloadFromNative = useDebounceFn(() => {
+  void reload()
+}, 200)
+
+// 鸿蒙 MessagePort / iOS·Android port shim
+watch(
+  port,
+  (newVal) => {
+    if (newVal) {
+      newVal.onmessage = (e) => {
+        try {
+          const message = JSON.parse(e.data)
+          if (message.type === 'reload') reloadFromNative()
+        } catch {
+          /* ignore */
+        }
       }
     }
-  }
-})
+  },
+  { immediate: true },
+)
+
+// iOS / Android：PendingRefresh 消费或 navigateOutlink(notifyReload) → {type:reload}
+let stopNativeReload: (() => void) | null = null
+if (import.meta.client) {
+  stopNativeReload = subscribeNativeReload(() => reloadFromNative())
+}
 
 // 监听 UniApp iframe 传来的 postMessage 刷新
 const handleUniRefreshMessage = (e: MessageEvent) => {
   try {
     const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data
     if (data?.type === 'refresh' && data?.from === 'uni') {
-      reload()
+      reloadFromNative()
     }
   } catch {
     // 忽略解析错误
@@ -3440,6 +3459,8 @@ onUnmounted(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('message', handleUniRefreshMessage)
   }
+  stopNativeReload?.()
+  stopNativeReload = null
 })
 
 /* —— 虚拟滚动监听与重测（useEventListener 会在卸载时自动清理） —— */
@@ -3775,11 +3796,35 @@ const openLayoutModal = () => {
   showLayoutModal.value = true
 }
 
+/** 功能栏是否展开（含引导临时展开） */
+const isToolbarToolsOpen = computed(
+  () => !toolbarCollapsed.value || overviewGuideToolbarExpanded.value,
+)
+
+/**
+ * iOS Tab + sticky 首帧易把工具栏盒模型撑高，标签上方留白；
+ * 进页后关掉 sticky、强制重排，交互后再恢复也不依赖。
+ */
+const toolbarUseSticky = computed(() => tabBarInsetPx.value <= 0)
+
+const forceWardrobeLayoutReflow = () => {
+  if (!import.meta.client) return
+  const root = scrollRootRef.value
+  if (root) void root.offsetHeight
+  const bar = document.getElementById('wardrobe-guide-main-toolbar')
+  if (bar) void bar.offsetHeight
+}
+
 onMounted(() => {
   restoreLayoutPrefs()
   nextTick(() => {
     requestAnimationFrame(() => {
+      forceWardrobeLayoutReflow()
       sidebarTransitionEnabled.value = true
+      // Tab 内嵌：再延一帧，等 WKWebView 定高后再收一次
+      if (tabBarInsetPx.value > 0) {
+        requestAnimationFrame(() => forceWardrobeLayoutReflow())
+      }
     })
   })
 })
@@ -3787,6 +3832,13 @@ onMounted(() => {
 onActivated(() => {
   restoreLayoutPrefs()
   scheduleWaterfallLayout()
+  nextTick(() => {
+    requestAnimationFrame(() => forceWardrobeLayoutReflow())
+  })
+})
+
+watch(tabBarInsetPx, (v) => {
+  if (v > 0) nextTick(() => requestAnimationFrame(() => forceWardrobeLayoutReflow()))
 })
 
 watch(sidebarCollapsed, persistSidebarCollapsed)
@@ -4975,7 +5027,10 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
 
   <div
     class="wardrobe-wrap wardrobe-page-neu text-qhx-text relative"
-    :class="{ 'wardrobe-perf-lite': preferLiteEffects }"
+    :class="{
+      'wardrobe-wrap--tab': tabBarInsetPx > 0,
+      'wardrobe-perf-lite': preferLiteEffects,
+    }"
     :data-toolbar-size="toolbarBtnSize"
     :style="wardrobePageStyle"
   >
@@ -6213,9 +6268,12 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <div v-if="configStore.statusBarHeight > 0" :style="{ height: `${configStore.statusBarHeight}px` }"></div>
         <div
           v-if="info"
-          class="grid transition-[grid-template-rows] duration-350 ease-[cubic-bezier(0.4,0,0.2,1)] overflow-hidden"
-          :class="headerCollapsed ? 'mb-0' : 'mb-1'"
-          :style="{ gridTemplateRows: headerCollapsed ? '0fr' : '1fr' }"
+          class="grid overflow-hidden"
+          :class="[
+            headerCollapsed ? 'mb-0' : 'mb-1',
+            sidebarTransitionEnabled && 'transition-[grid-template-rows] duration-350 ease-[cubic-bezier(0.4,0,0.2,1)]',
+          ]"
+          :style="{ gridTemplateRows: headerCollapsed ? '0fr' : 'auto' }"
         >
         <div class="relative w-full rounded-2xl overflow-hidden min-h-0">
           <!-- 半透明遮罩层 -->
@@ -6495,8 +6553,9 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
           </button>
         </div>
         <div
-          class="flex flex-col sticky z-10 gap-1"
-          :style="{ top: `${(configStore.statusBarHeight || 0) + 10}px` }"
+          class="flex h-fit w-full shrink-0 flex-col z-10 gap-1"
+          :class="toolbarUseSticky ? 'sticky' : 'relative'"
+          :style="toolbarUseSticky ? { top: `${(configStore.statusBarHeight || 0) + 10}px` } : undefined"
           v-if="user.user?.user_id === Number.parseInt(id)"
         >
           <div class="flex justify-between items-center gap-1.5">
@@ -6588,18 +6647,18 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
               </QhxJellyButton>
             </div>
           </div>
+          <!-- Tab 内嵌不用 0fr/1fr 折叠：WKWebView 首帧易残留空白；改为 max-height -->
           <div
             id="wardrobe-guide-main-toolbar"
-            class="grid w-full transition-[grid-template-rows] duration-350 ease-[cubic-bezier(0.4,0,0.2,1)] overflow-hidden"
-            :style="{
-              gridTemplateRows: !toolbarCollapsed || overviewGuideToolbarExpanded ? '1fr' : '0fr',
-            }"
+            class="wardrobe-main-toolbar-collapse h-fit w-full overflow-hidden"
+            :class="[
+              isToolbarToolsOpen ? 'is-open' : '',
+              sidebarTransitionEnabled ? 'wardrobe-main-toolbar-collapse--motion' : '',
+            ]"
           >
             <div
-              class="min-h-0 overflow-hidden transition-opacity duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-              :class="!toolbarCollapsed || overviewGuideToolbarExpanded
-                ? 'opacity-100'
-                : 'opacity-0 pointer-events-none'"
+              class="min-h-0"
+              :class="isToolbarToolsOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'"
             >
               <div class="flex flex-wrap gap-1">
                 <QhxJellyButton>
@@ -6715,8 +6774,9 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
         <!-- 访客：复制模式（多选导入基础信息到自己的衣柜） -->
         <div
           v-else-if="!timelineMode"
-          class="flex flex-col sticky z-10 gap-1"
-          :style="{ top: `${(configStore.statusBarHeight || 0) + 10}px` }"
+          class="flex h-fit w-full shrink-0 flex-col z-10 gap-1"
+          :class="toolbarUseSticky ? 'sticky' : 'relative'"
+          :style="toolbarUseSticky ? { top: `${(configStore.statusBarHeight || 0) + 10}px` } : undefined"
         >
           <div class="flex flex-wrap gap-1">
             <QhxJellyButton>
@@ -8981,6 +9041,17 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
+/* 功能栏折叠：用 max-height，避免 iOS Tab 下 grid 0fr/1fr 首帧留白 */
+.wardrobe-main-toolbar-collapse {
+  max-height: 0;
+}
+.wardrobe-main-toolbar-collapse.is-open {
+  max-height: 280px;
+}
+.wardrobe-main-toolbar-collapse--motion {
+  transition: max-height 350ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 /* iOS 浏览器 100vh 滚动条修复：使用 dvh 和 -webkit-fill-available；Tab 内嵌再扣底栏 */
 .wardrobe-list-height {
   height: 100vh;
@@ -9011,6 +9082,12 @@ const handleMatchingDraftToggle = (item: WardrobeClothes, e?: MouseEvent) => {
   .wardrobe-list-height,
   .content-area-height {
     min-height: -webkit-fill-available;
+  }
+  /* Tab 内嵌：fill-available 不扣底栏，会把滚动区撑高；改回与 height 一致 */
+  .wardrobe-wrap--tab .wardrobe-list-height,
+  .wardrobe-wrap--tab .content-area-height {
+    min-height: calc(100dvh - var(--wardrobe-tabbar-inset, 0px));
+    height: calc(100dvh - var(--wardrobe-tabbar-inset, 0px));
   }
 }
 

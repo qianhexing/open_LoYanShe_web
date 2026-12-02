@@ -244,6 +244,7 @@ H5 会发：
 | 文档 | 内容 |
 | --- | --- |
 | [native-picker-bridge.md](./native-picker-bridge.md) | H5 侧完整协议与兜底说明 |
+| [native-picker-ios.md](./native-picker-ios.md) | iOS Live 实况对接（含静默降级必改） |
 | [native-picker-android.md](./native-picker-android.md) | Android 动图/实现细节 |
 
 ---
@@ -253,3 +254,4 @@ H5 会发：
 | 日期 | 说明 |
 | --- | --- |
 | 2026-11-10 | 首版：给 iOS/Android 的必改清单（能力声明 + opened + result） |
+| 2026-12-02 | 增补 iOS Live 对接文档链接 |

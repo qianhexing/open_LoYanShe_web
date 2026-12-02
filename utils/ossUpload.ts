@@ -3,6 +3,7 @@ import type { FileInterface } from '@/types/api'
 import { ensureAllowedImageForUpload } from '@/utils/heicUploadGate'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { useImageUploadStore } from '@/stores/imageUpload'
+import { getNativePendingRef } from '@/utils/nativePendingFile'
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i
 
@@ -188,6 +189,20 @@ export async function uploadFileToOSS(
   customName: string | undefined = undefined,
   onProgress?: (progress: number) => void
 ): Promise<FileInterface> {
+  // 原生待上传占位（协议 v4）：提交时才由 App 上传，这里只拿结果，不再上传空文件
+  const nativePending = getNativePendingRef(file)
+  if (nativePending) {
+    const keys = await nativePending.group.resolve()
+    const fileUrl = nativePending.role === 'poster' ? keys.posterRemoteKey : keys.remoteKey
+    if (!fileUrl) throw new Error('原生上传未返回文件地址')
+    return {
+      file_id: 0,
+      file_url: fileUrl,
+      file_type: 0,
+      file_md5: '',
+      create_time: new Date(),
+    }
+  }
   if (shouldUploadImageViaServer(file)) {
     return uploadFileViaServer(file)
   }
@@ -327,6 +342,12 @@ export async function uploadPairedLiveToOSS(
   posterFile: File,
   path = LIVE_OSS_PATH,
 ): Promise<string> {
+  // 原生待上传占位：视频与封面由 App 按 live/{md5} 成对上传，直接返回视频相对路径
+  const nativePending = getNativePendingRef(videoFile)
+  if (nativePending) {
+    const keys = await nativePending.group.resolve()
+    return keys.remoteKey
+  }
   const videoMd5 = await calculateFileMD5(videoFile)
   const videoCheck = await checkFileAndGetUploadInfo({
     file_md5: videoMd5,

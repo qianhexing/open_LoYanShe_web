@@ -4,6 +4,7 @@
     v-model="show"
     :trigger-position="clickPosition"
     :bottom-inset="tabBarInsetPx"
+    :z-index="zIndex"
     @close="handleClose"
     @after-leave="onModalAfterLeave"
   >
@@ -161,7 +162,9 @@ const props = defineProps({
   multiple: { type: Boolean, default: false },
   need_parent: { type: Boolean, default: true },
   keywordMode: { type: Boolean, default: false },
-  needExamin: { type: Boolean, default: true }
+  needExamin: { type: Boolean, default: true },
+  /** 叠在评论等 z-200 弹窗之上时传入更大值 */
+  zIndex: { type: Number, default: 200 },
 })
 const emit = defineEmits(['choose'])
 

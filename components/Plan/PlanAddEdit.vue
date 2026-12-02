@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, unref } from 'vue'
 import type { PlanList, WardrobeClothes } from '@/types/api'
-import { insertPlanList, updatePlanList, planListRelate } from '@/api/plan'
+import { insertPlanList, updatePlanList, planListRelate, deletePlanForeign } from '@/api/plan'
+
+/** plan_foreign.pk_type：服饰 */
+const PK_TYPE_CLOTHES = 1
 import { uploadFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
 import type QhxImagePicker from '@/components/Qhx/ImagePicker.vue'
@@ -32,6 +35,11 @@ interface Props {
   enableLinkClothes?: boolean
   /** 新增计划时预置的关联服饰信息（如从服饰详情打开），含 clothes_id 即可参与保存关联 */
   linkedClothes?: WardrobeClothes | null
+  /**
+   * 导入模式：用 planList 预填表单，但走新增（不带原 list_id / 阶段 id / clothes_id，have_money=0）
+   * 用户确认后才创建自己的定尾计划
+   */
+  asImport?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -40,7 +48,8 @@ const props = withDefaults(defineProps<Props>(), {
   dontUpload: true,
   initialNeedMoney: 0,
   enableLinkClothes: false,
-  linkedClothes: null
+  linkedClothes: null,
+  asImport: false
 })
 
 const { t } = useI18n()
@@ -57,6 +66,16 @@ const loading = ref(false)
 const type = ref(0) // 0 添加 1 编辑
 const toast = useToast()
 const configStore = useConfigStore()
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+const modalPanelStyle = computed(() =>
+  tabBarInsetPx.value > 0
+    ? { height: `min(640px, calc(100dvh - 4rem - ${tabBarInsetPx.value}px))` }
+    : undefined,
+)
 const clickPosition = ref({ x: 0, y: 0 })
 
 const form = ref({
@@ -71,38 +90,74 @@ const form = ref({
 const list = ref<PlanStage[]>([])
 const imagePickerRef = ref<InstanceType<typeof QhxImagePicker> | null>(null)
 const wardrobeClothesChooseRef = ref<InstanceType<typeof WardrobeClothesChoose> | null>(null)
-/** 当前表单选中的关联服饰（展示与提交） */
-const selectedLinkedClothes = ref<WardrobeClothes | null>(null)
+/** 当前表单选中的关联服饰列表（支持多件） */
+const selectedLinkedClothesList = ref<WardrobeClothes[]>([])
 
 const getImageParams = () => configStore.config?.image_params || ''
+
+const normalizeClothesList = (list: WardrobeClothes[] | undefined | null): WardrobeClothes[] => {
+  if (!Array.isArray(list) || !list.length) return []
+  const seen = new Set<number>()
+  const out: WardrobeClothes[] = []
+  for (const item of list) {
+    const id = item?.clothes_id
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push({ ...item })
+  }
+  return out
+}
 
 const syncLinkedClothesFromPlan = () => {
   const p = props.planList
   if (!p) {
-    selectedLinkedClothes.value = props.linkedClothes ? { ...props.linkedClothes } : null
+    selectedLinkedClothesList.value = props.linkedClothes?.clothes_id
+      ? [{ ...props.linkedClothes }]
+      : []
+    return
+  }
+  const fromList = normalizeClothesList(p.wardrobe_clothes_list)
+  if (fromList.length) {
+    selectedLinkedClothesList.value = fromList
     return
   }
   if (p.wardrobe_clothes?.clothes_id) {
-    selectedLinkedClothes.value = { ...p.wardrobe_clothes }
+    selectedLinkedClothesList.value = [{ ...p.wardrobe_clothes }]
     return
   }
   if (p.clothes_id) {
-    selectedLinkedClothes.value = { clothes_id: p.clothes_id }
+    selectedLinkedClothesList.value = [{ clothes_id: p.clothes_id }]
     return
   }
-  selectedLinkedClothes.value = null
+  selectedLinkedClothesList.value = []
 }
 
 const openClothesPicker = (e?: MouseEvent) => {
   wardrobeClothesChooseRef.value?.showModel(e)
 }
 
-const onClothesChosen = (item: WardrobeClothes) => {
-  selectedLinkedClothes.value = item ? { ...item } : null
+/** 多选回填：追加去重 */
+const onClothesChosenMultiple = (items: WardrobeClothes[]) => {
+  if (!items?.length) return
+  const map = new Map<number, WardrobeClothes>()
+  for (const c of selectedLinkedClothesList.value) {
+    if (c.clothes_id) map.set(c.clothes_id, c)
+  }
+  for (const c of items) {
+    if (c?.clothes_id) map.set(c.clothes_id, { ...c })
+  }
+  selectedLinkedClothesList.value = [...map.values()]
+}
+
+const removeLinkedClothes = (clothesId?: number) => {
+  if (!clothesId) return
+  selectedLinkedClothesList.value = selectedLinkedClothesList.value.filter(
+    (c) => c.clothes_id !== clothesId
+  )
 }
 
 const clearLinkedClothes = () => {
-  selectedLinkedClothes.value = null
+  selectedLinkedClothesList.value = []
 }
 
 const TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss'
@@ -152,21 +207,39 @@ const getListLength = computed(() => {
   return list.value.length
 })
 
+/** 新建定尾计划默认两条子计划：定金 + 尾款（有预填金额时填入尾款） */
+const createDefaultStages = (): PlanStage[] => [
+  { need_money: 0, end_time: null, plan_note: '定金' },
+  {
+    need_money: props.initialNeedMoney > 0 ? props.initialNeedMoney : 0,
+    end_time: null,
+    plan_note: '尾款'
+  }
+]
+
 /** 按当前 props 初始化表单；须在父组件 planList 同步后再调用，避免编辑被当成新增 */
 const initFormFromProps = () => {
   if (props.enableLinkClothes) {
-    syncLinkedClothesFromPlan()
+    // 导入：不带原服饰，用户可选关联；编辑：从 plan 同步
+    if (props.asImport) {
+      selectedLinkedClothesList.value = props.linkedClothes?.clothes_id
+        ? [{ ...props.linkedClothes }]
+        : []
+    } else {
+      syncLinkedClothesFromPlan()
+    }
   } else {
-    selectedLinkedClothes.value = null
+    selectedLinkedClothesList.value = []
   }
   if (props.planList) {
-    type.value = 1
+    // 导入：预填但走新增；编辑：type=1
+    type.value = props.asImport ? 0 : 1
     const { plan_cover, plan_name, need_money, plan_note, have_money, end_time } = props.planList
 
     form.value.need_money = need_money || 0
     form.value.plan_name = plan_name || ''
     form.value.plan_note = plan_note || ''
-    form.value.have_money = have_money || 0
+    form.value.have_money = props.asImport ? 0 : (have_money || 0)
     form.value.end_time = normalizeEndTime(end_time)
     form.value.plan_cover = plan_cover || ''
 
@@ -178,7 +251,14 @@ const initFormFromProps = () => {
       }
     })
 
-    list.value = stagesFromPlanList(props.planList.plan_list, props.planList.list_id)
+    const stages = stagesFromPlanList(props.planList.plan_list, props.planList.list_id)
+    list.value = props.asImport
+      ? stages.map(({ need_money: m, end_time: t, plan_note: n }) => ({
+          need_money: m,
+          end_time: t,
+          plan_note: n
+        }))
+      : stages
   } else {
     type.value = 0
     form.value = {
@@ -189,7 +269,7 @@ const initFormFromProps = () => {
       have_money: 0,
       end_time: null
     }
-    list.value = []
+    list.value = createDefaultStages()
     nextTick(() => {
       imagePickerRef.value?.clear()
     })
@@ -210,12 +290,18 @@ const deleteList = (index: number) => {
   list.value.splice(index, 1)
 }
 
-// 添加阶段
+const contentScrollRef = ref<HTMLElement | null>(null)
+
+// 添加阶段（子计划区在弹窗顶部，新增后保持在顶部可见）
 const addPlan = () => {
   list.value.push({
     need_money: 0,
     end_time: null,
     plan_note: ''
+  })
+  nextTick(() => {
+    const el = contentScrollRef.value
+    if (el) el.scrollTop = 0
   })
 }
 
@@ -261,7 +347,7 @@ const initData = () => {
     end_time: null
   }
   list.value = []
-  selectedLinkedClothes.value = null
+  selectedLinkedClothesList.value = []
 }
 
 const fetchUpload = async (file: { file?: File; url?: string }): Promise<string> => {
@@ -337,19 +423,30 @@ const handleSubmit = async () => {
       need_money: form.value.need_money,
       plan_note: form.value.plan_note,
       end_time: form.value.end_time,
-      plan_list: list.value
+      plan_list: props.asImport
+        ? list.value.map(({ need_money: m, end_time: t, plan_note: n }) => ({
+            need_money: m,
+            end_time: t,
+            plan_note: n
+          }))
+        : list.value
     }
 
-    if (props.planList) {
+    if (props.planList && !props.asImport) {
       params.list_id = props.planList.list_id
     }
 
     params.plan_cover = planCover
 
+    const selectedClothesIds = selectedLinkedClothesList.value
+      .map((c) => c.clothes_id)
+      .filter((id): id is number => !!id)
+
     // 如果不自动上传，直接触发事件（服饰关联由父级或后续接口处理）
     if (!props.dontUpload) {
       if (props.enableLinkClothes) {
-        params.clothes_id = selectedLinkedClothes.value?.clothes_id ?? null
+        params.clothes_id = selectedClothesIds[0] ?? null
+        params.clothes_ids = selectedClothesIds
       }
       emit('success', params)
       closeModel()
@@ -358,19 +455,30 @@ const handleSubmit = async () => {
     if (type.value === 0) {
       const res = await insertPlanList(params)
       let merged = res as PlanList
-      if (props.enableLinkClothes && res.list_id) {
-        const cid = selectedLinkedClothes.value?.clothes_id
-        if (cid) {
+      if (props.enableLinkClothes && res.list_id && selectedClothesIds.length) {
+        let linkFail = 0
+        const linked: WardrobeClothes[] = []
+        for (const cid of selectedClothesIds) {
           try {
-            const rel = await planListRelate({ list_id: res.list_id, clothes_id: cid })
-            merged = { ...res, ...rel }
+            await planListRelate({ list_id: res.list_id, clothes_id: cid })
+            const found = selectedLinkedClothesList.value.find((c) => c.clothes_id === cid)
+            if (found) linked.push(found)
           } catch {
-            toast.add({
-              title: t('plan.add_edit.add_ok_link_failed'),
-              icon: 'i-heroicons-exclamation-triangle',
-              color: 'orange'
-            })
+            linkFail += 1
           }
+        }
+        merged = {
+          ...res,
+          clothes_id: linked[0]?.clothes_id,
+          wardrobe_clothes: linked[0],
+          wardrobe_clothes_list: linked
+        }
+        if (linkFail > 0) {
+          toast.add({
+            title: t('plan.add_edit.add_ok_link_failed'),
+            icon: 'i-heroicons-exclamation-triangle',
+            color: 'orange'
+          })
         }
       }
       toast.add({
@@ -386,13 +494,49 @@ const handleSubmit = async () => {
       let merged = res as PlanList
       if (props.enableLinkClothes) {
         const listId = params.list_id ?? props.planList?.list_id
-        const nextId = selectedLinkedClothes.value?.clothes_id ?? null
-        const prevId = props.planList?.clothes_id ?? null
-        if (listId != null && nextId !== prevId) {
-          try {
-            const rel = await planListRelate({ list_id: listId, clothes_id: nextId })
-            merged = { ...res, ...rel }
-          } catch {
+        const prevIds = new Set(
+          normalizeClothesList(
+            props.planList?.wardrobe_clothes_list?.length
+              ? props.planList.wardrobe_clothes_list
+              : props.planList?.wardrobe_clothes?.clothes_id
+                ? [props.planList.wardrobe_clothes]
+                : props.planList?.clothes_id
+                  ? [{ clothes_id: props.planList.clothes_id }]
+                  : []
+          )
+            .map((c) => c.clothes_id)
+            .filter((id): id is number => !!id)
+        )
+        const nextIds = new Set(selectedClothesIds)
+        if (listId != null) {
+          let linkFail = 0
+          for (const cid of nextIds) {
+            if (prevIds.has(cid)) continue
+            try {
+              await planListRelate({ list_id: listId, clothes_id: cid })
+            } catch {
+              linkFail += 1
+            }
+          }
+          for (const cid of prevIds) {
+            if (nextIds.has(cid)) continue
+            try {
+              await deletePlanForeign({
+                list_id: listId,
+                pk_type: PK_TYPE_CLOTHES,
+                pk_id: cid
+              })
+            } catch {
+              linkFail += 1
+            }
+          }
+          merged = {
+            ...res,
+            clothes_id: selectedLinkedClothesList.value[0]?.clothes_id,
+            wardrobe_clothes: selectedLinkedClothesList.value[0],
+            wardrobe_clothes_list: [...selectedLinkedClothesList.value]
+          }
+          if (linkFail > 0) {
             toast.add({
               title: t('plan.add_edit.save_ok_link_failed'),
               icon: 'i-heroicons-exclamation-triangle',
@@ -428,7 +572,10 @@ const handleSubmit = async () => {
         need_money: form.value.need_money,
         plan_note: form.value.plan_note,
         plan_cover: form.value.plan_cover || props.planList?.plan_cover || '',
-        plan_list: planListFormatted
+        plan_list: planListFormatted,
+        clothes_id: merged.clothes_id,
+        wardrobe_clothes: merged.wardrobe_clothes,
+        wardrobe_clothes_list: merged.wardrobe_clothes_list
       }
       emit('edit')
       emit('updated', fullPlan)
@@ -452,12 +599,21 @@ defineExpose({
 </script>
 
 <template>
-  <QhxModal v-model="show" :trigger-position="clickPosition" @close="handleClose">
-    <div class="w-[95vw] max-w-xl h-[min(640px,calc(100dvh-4rem))] bg-white dark:bg-gray-800 rounded-2xl shadow-xl overflow-hidden flex flex-col border border-gray-200/50 dark:border-gray-700/50">
+  <QhxModal
+    v-model="show"
+    :trigger-position="clickPosition"
+    :bottom-inset="tabBarInsetPx"
+    :close-on-backdrop="false"
+    @close="handleClose"
+  >
+    <div
+      class="w-[95vw] max-w-xl h-[min(640px,calc(100dvh-4rem))] bg-white dark:bg-gray-800 rounded-2xl shadow-xl overflow-hidden flex flex-col border border-gray-200/50 dark:border-gray-700/50"
+      :style="modalPanelStyle"
+    >
       <!-- 头部 -->
       <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 flex-shrink-0">
         <h2 class="text-base font-semibold text-gray-800 dark:text-gray-100">
-          {{ type === 0 ? $t('plan.add_edit.title_add') : $t('plan.add_edit.title_edit') }}
+          {{ asImport ? '导入定尾计划' : (type === 0 ? $t('plan.add_edit.title_add') : $t('plan.add_edit.title_edit')) }}
         </h2>
         <button
           type="button"
@@ -469,7 +625,55 @@ defineExpose({
       </div>
 
       <!-- 内容区域 -->
-      <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
+      <div ref="contentScrollRef" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
+        <!-- 子计划优先：默认「定金 + 尾款」；新增按钮在列表末尾 -->
+        <div class="space-y-2 pb-3 border-b border-gray-200/60 dark:border-gray-700">
+          <div
+            v-for="(stage, index) in list"
+            :key="index"
+            class="p-2.5 rounded-lg bg-gray-50/80 dark:bg-gray-800/60 border border-gray-200/50 dark:border-gray-600/50 space-y-2"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-gray-600 dark:text-gray-400">{{ $t('plan.add_edit.stage_n', { n: index + 1 }) }}</span>
+              <button
+                type="button"
+                class="w-6 h-6 inline-flex items-center justify-center rounded-full text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                @click="deleteList(index)"
+              >
+                <UIcon name="i-heroicons-trash" class="w-4 h-4" />
+              </button>
+            </div>
+            <div class="grid grid-cols-[80px_1fr] gap-2 items-end">
+              <input
+                v-model.number="stage.need_money"
+                type="number"
+                :placeholder="$t('plan.add_edit.amount_placeholder')"
+                class="w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+              />
+              <QhxDateTimePicker
+                v-model="stage.end_time"
+                :placeholder="$t('plan.add_edit.end_time_placeholder')"
+                :format="TIME_FORMAT"
+              />
+            </div>
+            <input
+              v-model="stage.plan_note"
+              type="text"
+              :placeholder="$t('plan.add_edit.note_optional_full')"
+              class="w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            />
+          </div>
+
+          <button
+            type="button"
+            class="inline-flex w-fit items-center gap-1 rounded-full bg-qhx-primary/10 px-3 py-1.5 text-xs font-medium text-qhx-primary hover:bg-qhx-primary/20"
+            @click="addPlan"
+          >
+            <UIcon name="i-heroicons-plus" class="w-4 h-4" />
+            {{ $t('plan.add_edit.add_stage') }}
+          </button>
+        </div>
+
         <UFormGroup :label="$t('plan.add_edit.name_label')" class="mb-0">
           <UInput
             v-model="form.plan_name"
@@ -514,106 +718,86 @@ defineExpose({
           />
         </UFormGroup>
 
-        <!-- 关联服饰 -->
-        <UFormGroup v-if="enableLinkClothes" :label="$t('plan.add_edit.link_clothes_label')" class="mb-0">
-          <div class="flex items-stretch gap-2">
+        <!-- 关联服饰（支持多件） -->
+        <div v-if="enableLinkClothes" class="mb-0 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ $t('plan.add_edit.link_clothes_label') }}</span>
             <button
+              v-if="selectedLinkedClothesList.length"
               type="button"
-              class="flex-1 min-w-0 flex items-center gap-2 rounded-lg border border-gray-200/70 dark:border-gray-600/70 bg-gray-50/80 dark:bg-gray-800/50 px-3 py-2 text-left text-sm transition hover:border-qhx-primary/50 hover:bg-qhx-primary/5"
-              @click="openClothesPicker"
-            >
-              <template v-if="selectedLinkedClothes?.clothes_id">
-                <div class="w-10 h-10 rounded-md overflow-hidden flex-shrink-0 bg-gray-200 dark:bg-gray-700">
-                  <img
-                    v-if="selectedLinkedClothes.clothes_img"
-                    :src="`${BASE_IMG}${selectedLinkedClothes.clothes_img}${getImageParams()}`"
-                    :alt="selectedLinkedClothes.clothes_note || ''"
-                    class="w-full h-full object-cover"
-                  />
-                  <div v-else class="w-full h-full flex items-center justify-center text-gray-400">
-                    <UIcon name="i-heroicons-shirt" class="w-5 h-5" />
-                  </div>
-                </div>
-                <span class="truncate text-gray-800 dark:text-gray-100 font-medium">
-                  {{ selectedLinkedClothes.clothes_note || $t('plan.add_edit.clothes_fallback', { id: selectedLinkedClothes.clothes_id }) }}
-                </span>
-              </template>
-              <span v-else class="text-gray-400 dark:text-gray-500">{{ $t('plan.add_edit.pick_clothes') }}</span>
-            </button>
-            <UButton
-              v-if="selectedLinkedClothes?.clothes_id"
-              color="gray"
-              variant="ghost"
-              size="sm"
-              icon="i-heroicons-x-mark"
-              class="flex-shrink-0 self-center"
-              :aria-label="$t('plan.add_edit.clear_link')"
+              class="text-xs text-gray-500 hover:text-red-500"
               @click="clearLinkedClothes"
-            />
+            >
+              {{ $t('plan.add_edit.clear_link') }}
+            </button>
           </div>
-        </UFormGroup>
-
-        <!-- 新增定尾阶段 -->
-        <UButton
-          color="primary"
-          variant="soft"
-          size="xs"
-          icon="i-heroicons-plus"
-          class="w-fit bg-qhx-primary/10 text-qhx-primary hover:bg-qhx-primary/20"
-          @click="addPlan"
-        >
-          {{ $t('plan.add_edit.add_stage') }}
-        </UButton>
-
-        <!-- 阶段列表 -->
-        <div v-if="list.length > 0" class="space-y-2 border-t border-gray-200/60 dark:border-gray-700 pt-3">
-          <div
-            v-for="(stage, index) in list"
-            :key="index"
-            class="p-2.5 rounded-lg bg-gray-50/80 dark:bg-gray-800/60 border border-gray-200/50 dark:border-gray-600/50 space-y-2"
+          <div v-if="selectedLinkedClothesList.length" class="space-y-1.5">
+            <div
+              v-for="clothes in selectedLinkedClothesList"
+              :key="clothes.clothes_id"
+              class="flex items-center gap-2 rounded-lg border border-gray-200/70 bg-gray-50/80 px-2.5 py-1.5 dark:border-gray-600/70 dark:bg-gray-800/50"
+            >
+              <div class="h-9 w-9 flex-shrink-0 overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700">
+                <img
+                  v-if="clothes.clothes_img"
+                  :src="`${BASE_IMG}${clothes.clothes_img}${getImageParams()}`"
+                  :alt="clothes.clothes_note || ''"
+                  class="h-full w-full object-cover"
+                >
+                <div v-else class="flex h-full w-full items-center justify-center text-gray-400">
+                  <UIcon name="i-heroicons-shirt" class="h-4 w-4" />
+                </div>
+              </div>
+              <span class="min-w-0 flex-1 truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                {{ clothes.clothes_note || $t('plan.add_edit.clothes_fallback', { id: clothes.clothes_id }) }}
+              </span>
+              <button
+                type="button"
+                class="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+                :aria-label="$t('plan.add_edit.clear_link')"
+                @click="removeLinkedClothes(clothes.clothes_id)"
+              >
+                <UIcon name="i-heroicons-x-mark" class="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="inline-flex w-full items-center justify-center gap-1 rounded-full border border-dashed border-qhx-primary/40 px-3 py-1.5 text-xs font-medium text-qhx-primary hover:bg-qhx-primary/5"
+            @click="openClothesPicker"
           >
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium text-gray-600 dark:text-gray-400">{{ $t('plan.add_edit.stage_n', { n: index + 1 }) }}</span>
-              <UButton color="red" variant="ghost" size="xs" icon="i-heroicons-trash" @click="deleteList(index)" />
-            </div>
-            <div class="grid grid-cols-[80px_1fr] gap-2 items-end">
-              <UInput
-                v-model.number="stage.need_money"
-                type="number"
-                :placeholder="$t('plan.add_edit.amount_placeholder')"
-                size="sm"
-                :ui="{ base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary' }"
-              />
-              <QhxDateTimePicker
-                v-model="stage.end_time"
-                :placeholder="$t('plan.add_edit.end_time_placeholder')"
-                :format="TIME_FORMAT"
-              />
-            </div>
-            <UInput
-              v-model="stage.plan_note"
-              :placeholder="$t('plan.add_edit.note_optional_full')"
-              size="sm"
-              :ui="{ base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary' }"
-            />
-          </div>
+            <UIcon name="i-heroicons-plus" class="h-3.5 w-3.5" />
+            {{ selectedLinkedClothesList.length ? $t('plan.add_edit.add_more_clothes') : $t('plan.add_edit.pick_clothes') }}
+          </button>
         </div>
+
       </div>
 
       <!-- 底部 -->
       <div class="flex justify-end gap-2 px-4 py-3 border-t border-gray-200/60 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/50 flex-shrink-0">
-        <UButton color="gray" variant="ghost" size="sm" @click="closeModel">{{ $t('common.cancel') }}</UButton>
-        <UButton
-          :loading="loading"
-          size="sm"
-          class="bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover"
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          :disabled="loading"
+          @click="closeModel"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover disabled:opacity-50"
+          :disabled="loading"
           @click="handleSubmit"
         >
-          {{ type === 1 ? $t('common.save') : $t('plan.add_edit.submit_add') }}
-        </UButton>
+          {{ loading ? $t('common.loading') : (type === 1 ? $t('common.save') : $t('plan.add_edit.submit_add')) }}
+        </button>
       </div>
     </div>
   </QhxModal>
-  <WardrobeClothesChoose ref="wardrobeClothesChooseRef" @choose="onClothesChosen" />
+  <WardrobeClothesChoose
+    ref="wardrobeClothesChooseRef"
+    multiple
+    @choose-multiple="onClothesChosenMultiple"
+  />
 </template>
 

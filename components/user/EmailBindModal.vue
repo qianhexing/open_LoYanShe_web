@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { sendEmailCode, bindEmail } from '@/api/user'
 import type { User } from '@/types/api'
+import { useConfigStore } from '@/stores/config'
 
 interface Props {
   modelValue: boolean
@@ -17,6 +18,12 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const configStore = useConfigStore()
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
 
 const emailForm = reactive({
   email: '',
@@ -153,7 +160,11 @@ watch(() => props.modelValue, (newVal) => {
 </script>
 
 <template>
-  <QhxModal :model-value="modelValue" @update:model-value="updateModelValue">
+  <QhxModal
+    :model-value="modelValue"
+    :bottom-inset="tabBarInsetPx"
+    @update:model-value="updateModelValue"
+  >
     <div
       class="flex w-[92vw] max-w-md flex-col overflow-hidden rounded-2xl border border-gray-200/60 bg-white shadow-2xl dark:border-gray-700/50 dark:bg-gray-800"
     >

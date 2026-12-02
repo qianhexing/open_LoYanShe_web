@@ -45,6 +45,7 @@
                 :min-height="200"
                 :max-height="300"
                 :toolbar="commentEditorToolbar"
+                :hash-insert-kinds="['library']"
                 ref="richTextEditorRef"
               />
             </div>
@@ -131,8 +132,8 @@ const props = withDefaults(defineProps<Props>(), {
   adaptTabBar: true,
 })
 
-/** 评论框工具栏：仅站内链接 + 表情（排版与附件走下方图片选择） */
-const commentEditorToolbar: RichTextToolbarItem[] = ['internalLink', 'emoji']
+/** 评论框工具栏：站内链接 + 表情 + @提及（排版与附件走下方图片选择） */
+const commentEditorToolbar: RichTextToolbarItem[] = ['internalLink', 'emoji', 'mention']
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]

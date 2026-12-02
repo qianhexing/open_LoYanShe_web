@@ -13,7 +13,7 @@ import {
   getClothesList
 } from '@/api/wardrobe'
 import { debounce } from '@/utils/public'
-import { getPlanList } from '@/api/plan'
+import { getPlanList, insertPlanList } from '@/api/plan'
 import type LibraryChoose from '@/components/library/LibraryChoose.vue'
 const LibraryChooseRef = ref<InstanceType<typeof LibraryChoose> | null>(null)
 import ClothesLibraryCoverPicker from '@/components/Clothes/ClothesLibraryCoverPicker.vue'
@@ -1686,6 +1686,37 @@ const insert = async () => {
     return
   }
   loading.value = true
+  try {
+    // 导入定尾草稿（有 plan 回显但无 list_id）：用户确认创建服饰时一并创建自己的计划
+    if (plan.value && !form.value.plan_id) {
+      const draft = plan.value
+      const created = await insertPlanList({
+        plan_name: draft.plan_name,
+        need_money: draft.need_money,
+        plan_note: draft.plan_note,
+        plan_cover: draft.plan_cover,
+        end_time: draft.end_time,
+        plan_list: (draft.plan_list || []).map((c) => ({
+          need_money: c.need_money,
+          end_time: c.end_time,
+          plan_note: c.plan_note
+        }))
+      })
+      if (created?.list_id) {
+        form.value.plan_id = created.list_id
+        plan.value = normalizeClothesPlan(created)
+      }
+    }
+  } catch (error) {
+    console.error('创建定尾计划失败:', error)
+    loading.value = false
+    toast.add({
+      title: t('plan.add_edit.add_failed') || '定尾计划创建失败',
+      icon: 'i-heroicons-x-circle',
+      color: 'red'
+    })
+    return
+  }
   const { clothes_note, wardrobe_id, clothes_id, add_time, position, size, is_have, wardrobe_status, clothes_part, note, sum_price } = form.value
 	let { color, season, price, original_price, offer_price, times, tags, main_style, plan_id } = form.value
   const params: any = {
@@ -1923,16 +1954,17 @@ defineExpose({
       class="w-[95vw] max-w-3xl max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50"
       :style="modalPanelStyle"
     >
-      <!-- 头部 -->
-      <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-pink-50 to-purple-50 dark:from-gray-800 dark:to-gray-800 flex-shrink-0">
-        <h2 class="text-xl font-bold ">
+      <!-- 头部：对齐定尾计划弹窗 -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 flex-shrink-0">
+        <h2 class="text-base font-semibold text-gray-800 dark:text-gray-100">
           {{ type === 0 ? t('clothes.add.create') : t('clothes.add.edit') }}
         </h2>
         <button
+          type="button"
+          class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
           @click="closeModel"
-          class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors group"
         >
-          <UIcon name="i-heroicons-x-mark" class="text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200 transition-colors" />
+          <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
         </button>
       </div>
 
@@ -2801,6 +2833,7 @@ defineExpose({
     <PlanAddEdit
       ref="PlanAddEditRef"
       :plan-list="plan"
+      :as-import="Boolean(plan && !plan.list_id)"
       :initial-need-money="form.price || 0"
       :enable-link-clothes="type === 1 ? true : false"
       :linked-clothes="planLinkedClothesPreset"
@@ -2817,14 +2850,14 @@ defineExpose({
       @close="handleColorListClose"
     >
       <div class="w-[90vw] max-w-md bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col border border-gray-200/50 dark:border-gray-700/50">
-        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ t('clothes.add.select_color') }}</h3>
+        <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700">
+          <h3 class="text-base font-semibold text-gray-800 dark:text-gray-100">{{ t('clothes.add.select_color') }}</h3>
           <button
             type="button"
-            class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
             @click="handleColorListClose"
           >
-            <UIcon name="i-heroicons-x-mark" class="text-gray-500 dark:text-gray-400" />
+            <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
           </button>
         </div>
         <div class="p-6">
@@ -2862,14 +2895,15 @@ defineExpose({
       @close="handleSceneChooseClose"
     >
       <div class="w-[90vw] max-w-md bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50">
-        <!-- 头部 -->
-        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-800 flex-shrink-0">
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ t('clothes.add.choose_scene_way') }}</h3>
+        <!-- 头部：对齐定尾计划弹窗 -->
+        <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 flex-shrink-0">
+          <h3 class="text-base font-semibold text-gray-800 dark:text-gray-100">{{ t('clothes.add.choose_scene_way') }}</h3>
           <button
+            type="button"
+            class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
             @click="handleSceneChooseClose"
-            class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors group"
           >
-            <UIcon name="i-heroicons-x-mark" class="text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200 transition-colors" />
+            <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
           </button>
         </div>
 

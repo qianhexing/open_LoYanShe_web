@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
-import type { Shop, PaginationResponse, LibraryPipe, Library } from '@/types/api';
+import { waitForMountedRef } from '@/composables/useWaitMountedRef'
+import type { Shop, PaginationResponse, LibraryPipe, Library, PlanForeign, PlanList } from '@/types/api';
 import type QhxWaterList from '@/components/Qhx/WaterList.vue'
 import { getShopDetail } from '@/api/shop';
 import { getLibraryList, getLibraryPipeListAll } from '@/api/library';
 import { getEventRedblackList } from '@/api/event_redblack';
+import {
+  deletePlanForeign,
+  getPlanForeignByShop,
+  insertPlanForeign,
+} from '@/api/plan'
+import { firstPlanCoverPath, isPlanDeadlinePassed, PLAN_COVER_DEFAULT } from '@/utils/planCover'
 import type { UserBlackBtn, UserGoodBtn } from '#components';
 import type { PhysicalShop } from '@/types/api'
+import type PlanChooseType from '@/components/Plan/PlanChoose.vue'
+import type PlanAddEditType from '@/components/Plan/PlanAddEdit.vue'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { isHtml5PlusWebview, openLibraryWebPath, openLibraryDetailTab } from '@/composables/useLibraryDetailNavigation'
 import { parseRichText } from '@/utils/public'
@@ -25,6 +34,10 @@ const PhysicalShopModal = defineAsyncComponent(
 const LibraryTimeline = defineAsyncComponent(
   () => import('@/components/library/LibraryTimeline.vue'),
 )
+const loadPlanChoose = () => import('@/components/Plan/PlanChoose.vue')
+const loadPlanAddEdit = () => import('@/components/Plan/PlanAddEdit.vue')
+const PlanChoose = defineAsyncComponent(loadPlanChoose)
+const PlanAddEdit = defineAsyncComponent(loadPlanAddEdit)
 
 const { setLayoutStyle } = useLayoutStyle()
 setLayoutStyle(1)
@@ -83,6 +96,222 @@ const formateState = (state: number) => {
   return item?.label
 }
 
+/** 定尾投稿 pk_type：0 店铺 */
+const SHOP_PLAN_FOREIGN_PK_TYPE = 0 as const
+const PLAN_FOREIGN_PAGE_SIZE = 10
+const shopPlanChooseMounted = ref(false)
+const shopPlanImportMounted = ref(false)
+const shopPlanChooseRef = ref<InstanceType<typeof PlanChooseType> | null>(null)
+const shopPlanImportRef = ref<InstanceType<typeof PlanAddEditType> | null>(null)
+const shopPlanImportDraft = ref<PlanList | null>(null)
+const shopPlanSubmitLoading = ref(false)
+const planForeignRows = ref<PlanForeign[]>([])
+const planForeignLoading = ref(false)
+const planForeignPage = ref(1)
+const planForeignTotal = ref(0)
+const planForeignHasMore = computed(() => planForeignRows.value.length < planForeignTotal.value)
+const deletePlanForeignLoading = ref(false)
+const showDeletePlanForeignConfirm = ref(false)
+const deletePlanForeignTarget = ref<PlanForeign | null>(null)
+
+function planForeignCoverSrc(plan?: PlanList | null) {
+  const path = firstPlanCoverPath(plan?.plan_cover) || PLAN_COVER_DEFAULT
+  return `${BASE_IMG}${path}?x-oss-process=image/quality,q_80/resize,w_300,h_300`
+}
+
+function isPlanForeignStarted(item: PlanForeign) {
+  return isPlanDeadlinePassed(item.plan?.end_time)
+}
+
+function isPlanForeignOwner(item: PlanForeign) {
+  const myId = user.user?.user_id
+  if (myId == null) return false
+  // 投稿用户可删（兼容 number/string）
+  return Number(item.user_id) === Number(myId)
+    || Number(item.plan?.create_user) === Number(myId)
+}
+
+function buildPlanImportDraft(plan: PlanList): PlanList {
+  return {
+    plan_name: plan.plan_name,
+    need_money: plan.need_money,
+    plan_note: plan.plan_note,
+    plan_cover: plan.plan_cover,
+    end_time: plan.end_time,
+    have_money: 0,
+    plan_list: (plan.plan_list || []).map((c) => ({
+      need_money: c.need_money,
+      end_time: c.end_time,
+      plan_note: c.plan_note
+    }))
+  }
+}
+
+function planForeignSourceLabel(item: PlanForeign) {
+  const targets = item.targets || []
+  if (!targets.length) return ''
+  const parts: string[] = []
+  for (const t of targets) {
+    if (Number(t.pk_type) === 0) parts.push('店铺')
+    else if (Number(t.pk_type) === 2) parts.push(t.library?.name || '图鉴')
+  }
+  return [...new Set(parts)].join(' · ')
+}
+
+async function fetchPlanForeignList(reset = false) {
+  const shopId = detail.value?.shop_id ?? Number.parseInt(id, 10)
+  if (!Number.isFinite(shopId)) return
+  if (planForeignLoading.value) return
+  if (reset) planForeignPage.value = 1
+  planForeignLoading.value = true
+  try {
+    const res = await getPlanForeignByShop({
+      shop_id: shopId,
+      page: planForeignPage.value,
+      pageSize: PLAN_FOREIGN_PAGE_SIZE
+    })
+    const rows = res.rows ?? []
+    planForeignTotal.value = res.count ?? 0
+    if (reset || planForeignPage.value === 1) planForeignRows.value = rows
+    else planForeignRows.value.push(...rows)
+  } catch {
+    if (reset || planForeignPage.value === 1) {
+      planForeignRows.value = []
+      planForeignTotal.value = 0
+    }
+  } finally {
+    planForeignLoading.value = false
+  }
+}
+
+function loadMorePlanForeign() {
+  if (!planForeignHasMore.value || planForeignLoading.value) return
+  planForeignPage.value += 1
+  void fetchPlanForeignList()
+}
+
+async function openShopSubmitPlan(e?: MouseEvent) {
+  if (!user.token) {
+    toast.add({
+      title: '请先登录',
+      description: '登录后可将自己的定尾计划投稿到本店',
+      icon: 'i-heroicons-exclamation-circle',
+      color: 'orange'
+    })
+    return
+  }
+  const shopId = detail.value?.shop_id
+  if (shopId == null || shopPlanSubmitLoading.value) return
+  const chooser = await waitForMountedRef({
+    mounted: shopPlanChooseMounted,
+    getRef: () => shopPlanChooseRef.value,
+    preload: loadPlanChoose,
+  })
+  chooser.showModel(e)
+}
+
+async function onShopPlanChosen(list: PlanList[]) {
+  const shopId = detail.value?.shop_id
+  const selected = list[0]
+  if (shopId == null || selected?.list_id == null || shopPlanSubmitLoading.value) return
+  shopPlanSubmitLoading.value = true
+  try {
+    await insertPlanForeign({
+      list_id: selected.list_id,
+      pk_type: SHOP_PLAN_FOREIGN_PK_TYPE,
+      pk_id: shopId
+    })
+    toast.add({
+      title: '投稿成功',
+      description: '定尾计划已关联到本店',
+      icon: 'i-heroicons-check-circle',
+      color: 'green'
+    })
+    await fetchPlanForeignList(true)
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : '请稍后重试'
+    toast.add({
+      title: '投稿失败',
+      description: msg,
+      icon: 'i-heroicons-x-circle',
+      color: 'red'
+    })
+  } finally {
+    shopPlanSubmitLoading.value = false
+  }
+}
+
+async function openShopImportPlan(item: PlanForeign, e?: MouseEvent) {
+  if (!user.token) {
+    toast.add({
+      title: '请先登录',
+      description: '登录后可导入定尾计划到自己的账号',
+      icon: 'i-heroicons-exclamation-circle',
+      color: 'orange'
+    })
+    return
+  }
+  const plan = item.plan
+  if (!plan) return
+  shopPlanImportDraft.value = buildPlanImportDraft(plan)
+  const editor = await waitForMountedRef({
+    mounted: shopPlanImportMounted,
+    getRef: () => shopPlanImportRef.value,
+    preload: loadPlanAddEdit,
+  })
+  await nextTick()
+  editor.showModel(e)
+}
+
+function openDeletePlanForeignConfirm(item: PlanForeign) {
+  if (!isPlanForeignOwner(item)) return
+  if (deletePlanForeignLoading.value) return
+  deletePlanForeignTarget.value = item
+  showDeletePlanForeignConfirm.value = true
+}
+
+async function confirmDeletePlanForeign() {
+  const item = deletePlanForeignTarget.value
+  const shopId = detail.value?.shop_id
+  if (item == null || shopId == null || deletePlanForeignLoading.value) return
+  if (!isPlanForeignOwner(item)) return
+
+  // 聚合列表：移除本店直投 + 本店图鉴上来源，避免删一处仍被汇总出来
+  const targets = item.targets?.length
+    ? item.targets
+    : [{ pk_type: item.pk_type, pk_id: item.pk_id }]
+
+  deletePlanForeignLoading.value = true
+  try {
+    await Promise.all(
+      targets.map((t) =>
+        deletePlanForeign({
+          list_id: item.list_id,
+          pk_type: Number(t.pk_type),
+          pk_id: Number(t.pk_id)
+        })
+      )
+    )
+    toast.add({
+      title: '已移除投稿',
+      icon: 'i-heroicons-check-circle',
+      color: 'green'
+    })
+    showDeletePlanForeignConfirm.value = false
+    deletePlanForeignTarget.value = null
+    await fetchPlanForeignList(true)
+  } catch (error) {
+    console.error('移除定尾投稿失败:', error)
+    toast.add({
+      title: '移除失败',
+      icon: 'i-heroicons-x-circle',
+      color: 'red'
+    })
+  } finally {
+    deletePlanForeignLoading.value = false
+  }
+}
+
 onMounted(async () => {
   if (!detail.value) {
     try {
@@ -93,6 +322,7 @@ onMounted(async () => {
   }
   fetchLibraryPipe()
   void prefetchShopEventCount()
+  void fetchPlanForeignList(true)
   layoutReady.value = true
 })
 
@@ -826,6 +1056,110 @@ watch(
     <div v-if="detail" class="bg-qhx-bg-card rounded-lg shadow-lg mt-3">
       <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-700/60">
         <div class="flex items-center gap-2">
+          <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">定尾计划</h3>
+          <span
+            v-if="planForeignTotal > 0"
+            class="text-xs text-gray-500 dark:text-gray-400"
+          >共 {{ planForeignTotal }} 条</span>
+        </div>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-full bg-qhx-primary px-3 py-1.5 text-sm font-medium text-qhx-inverted shadow-sm hover:bg-qhx-primaryHover transition-colors disabled:opacity-50"
+          :disabled="shopPlanSubmitLoading || !detail?.shop_id"
+          @click="openShopSubmitPlan($event)"
+        >
+          <UIcon
+            :name="shopPlanSubmitLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+            class="text-base"
+            :class="{ 'animate-spin': shopPlanSubmitLoading }"
+          />
+          <span>{{ shopPlanSubmitLoading ? '投稿中…' : '投稿定尾' }}</span>
+        </button>
+      </div>
+      <div class="px-4 py-3">
+        <div v-if="planForeignLoading && planForeignRows.length === 0" class="text-sm text-gray-500 py-2">
+          加载中…
+        </div>
+        <div v-else-if="planForeignRows.length === 0" class="text-sm text-gray-500 dark:text-gray-400 py-2">
+          暂无定尾计划。可投稿到本店，或投到本店图鉴后也会在此汇总显示；他人可导入。
+        </div>
+        <div v-else class="flex gap-3 overflow-x-auto pb-1">
+          <div
+            v-for="item in planForeignRows"
+            :key="`${item.list_id}-${item.foreign_id}`"
+            class="relative flex-shrink-0 w-[140px] max-md:w-[120px] rounded-[10px] border border-gray-100 dark:border-gray-700 overflow-hidden shadow-sm hover:shadow-md transition-shadow bg-white dark:bg-gray-900/40"
+          >
+            <button
+              v-if="isPlanForeignOwner(item)"
+              type="button"
+              class="absolute top-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-red-500 shadow-md ring-1 ring-gray-200/80 hover:bg-red-50 dark:bg-gray-800/95 dark:ring-gray-600 dark:hover:bg-red-950/40 disabled:opacity-50"
+              :disabled="deletePlanForeignLoading && deletePlanForeignTarget?.list_id === item.list_id"
+              aria-label="移除投稿"
+              @click.stop="openDeletePlanForeignConfirm(item)"
+            >
+              <UIcon
+                :name="deletePlanForeignLoading && deletePlanForeignTarget?.list_id === item.list_id ? 'i-heroicons-arrow-path' : 'i-heroicons-trash'"
+                class="h-4 w-4"
+                :class="{ 'animate-spin': deletePlanForeignLoading && deletePlanForeignTarget?.list_id === item.list_id }"
+              />
+            </button>
+            <div class="relative aspect-square w-full bg-gray-100 dark:bg-gray-800">
+              <img
+                :src="planForeignCoverSrc(item.plan)"
+                :alt="item.plan?.plan_name || '定尾计划'"
+                class="w-full h-full object-cover"
+                loading="lazy"
+              />
+              <span
+                v-if="isPlanForeignStarted(item)"
+                class="absolute left-1.5 top-1.5 z-[1] rounded px-1.5 py-0.5 text-[10px] font-medium leading-none bg-black/65 text-white"
+              >
+                已开始
+              </span>
+            </div>
+            <div class="px-2 py-1.5">
+              <div class="text-xs font-medium text-gray-900 dark:text-gray-100 truncate">
+                {{ item.plan?.plan_name || '未命名计划' }}
+              </div>
+              <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                需 {{ item.plan?.need_money ?? 0 }}
+              </div>
+              <div
+                v-if="planForeignSourceLabel(item)"
+                class="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 truncate"
+              >
+                {{ planForeignSourceLabel(item) }}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="w-full flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover transition-colors"
+              @click.stop="openShopImportPlan(item, $event)"
+            >
+              <UIcon name="i-heroicons-arrow-down-tray" class="text-sm" />
+              <span>导入</span>
+            </button>
+          </div>
+          <button
+            v-if="planForeignHasMore"
+            type="button"
+            class="flex-shrink-0 w-[88px] max-md:w-[72px] self-stretch min-h-[120px] rounded-[10px] border border-dashed border-gray-200 dark:border-gray-600 flex flex-col items-center justify-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:border-qhx-primary hover:text-qhx-primary transition-colors disabled:opacity-60"
+            :disabled="planForeignLoading"
+            @click="loadMorePlanForeign"
+          >
+            <UIcon
+              :name="planForeignLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+              class="text-lg"
+              :class="{ 'animate-spin': planForeignLoading }"
+            />
+            <span>{{ planForeignLoading ? '加载中' : '加载更多' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div v-if="detail" class="bg-qhx-bg-card rounded-lg shadow-lg mt-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-700/60">
+        <div class="flex items-center gap-2">
           <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">图鉴</h3>
           <span
             v-if="shopLibraryTabCount != null && shopLibraryTabCount > 0"
@@ -959,6 +1293,57 @@ watch(
       ref="physicalShopModalRef"
       :fallback-logo="detail?.shop_logo"
     />
+    <ClientOnly>
+      <PlanChoose
+        v-if="shopPlanChooseMounted"
+        ref="shopPlanChooseRef"
+        @choose="onShopPlanChosen"
+      />
+      <PlanAddEdit
+        v-if="shopPlanImportMounted"
+        ref="shopPlanImportRef"
+        :plan-list="shopPlanImportDraft"
+        :as-import="true"
+        :enable-link-clothes="true"
+        @insert="() => { shopPlanImportDraft = null }"
+      />
+    </ClientOnly>
+    <QhxModal
+      v-model="showDeletePlanForeignConfirm"
+      :close-on-backdrop="!deletePlanForeignLoading"
+    >
+      <div class="w-[min(calc(100vw-2rem),360px)] rounded-[12px] bg-white p-4 shadow-lg dark:bg-gray-800">
+        <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+          确认移除定尾投稿
+        </h3>
+        <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+          将把「{{ deletePlanForeignTarget?.plan?.plan_name || '未命名计划' }}」从本店定尾中移除，计划本身不会被删除。是否继续？
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="px-4 py-2 text-sm rounded-full border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 disabled:opacity-50"
+            :disabled="deletePlanForeignLoading"
+            @click="showDeletePlanForeignConfirm = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm rounded-full bg-red-500 text-white hover:bg-red-600 disabled:opacity-50"
+            :disabled="deletePlanForeignLoading"
+            @click="confirmDeletePlanForeign"
+          >
+            <UIcon
+              v-if="deletePlanForeignLoading"
+              name="i-heroicons-arrow-path"
+              class="h-4 w-4 animate-spin"
+            />
+            {{ deletePlanForeignLoading ? '删除中…' : '确认删除' }}
+          </button>
+        </div>
+      </div>
+    </QhxModal>
   </div>
   </div>
 </template>

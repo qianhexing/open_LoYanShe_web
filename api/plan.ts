@@ -1,4 +1,4 @@
-import type { BaseResponse, PaginationResponse, PlanList } from '@/types/api';
+import type { BaseResponse, PaginationResponse, PlanForeign, PlanList } from '@/types/api';
 
 /** 获取攒钱计划列表参数 */
 interface GetPlanListParams {
@@ -202,6 +202,58 @@ export async function getPlanTotalByDay(params: {
 }): Promise<PlanPeriodMoneyTotal[]> {
   const response = await use$Get<BaseResponse<PlanPeriodMoneyTotal[]>>(
     '/plan/list/totalByDay',
+    params
+  );
+  return response.data;
+}
+
+/** 定尾计划投稿到图鉴/店铺 */
+export async function insertPlanForeign(params: {
+  list_id: number;
+  pk_type: number;
+  pk_id: number;
+}): Promise<PlanForeign> {
+  const response = await use$Post<BaseResponse<PlanForeign>>(
+    '/plan/foreign/insert',
+    params
+  );
+  return response.data;
+}
+
+/** 解除定尾计划投稿 */
+export async function deletePlanForeign(params: {
+  list_id: number;
+  pk_type: number;
+  pk_id: number;
+}): Promise<PlanForeign> {
+  const response = await use$Post<BaseResponse<PlanForeign>>(
+    '/plan/foreign/delete',
+    params
+  );
+  return response.data;
+}
+
+/** 按目标查定尾投稿列表（图鉴或店铺直投） */
+export async function getPlanForeignList(params: {
+  page?: number;
+  pageSize?: number;
+  where: { pk_type: number; pk_id: number };
+}): Promise<PaginationResponse<PlanForeign>> {
+  const response = await use$Post<BaseResponse<PaginationResponse<PlanForeign>>>(
+    '/plan/foreign/list',
+    params
+  );
+  return response.data;
+}
+
+/** 店铺聚合定尾（含本店图鉴下投稿，按 list_id 去重） */
+export async function getPlanForeignByShop(params: {
+  shop_id: number;
+  page?: number;
+  pageSize?: number;
+}): Promise<PaginationResponse<PlanForeign>> {
+  const response = await use$Post<BaseResponse<PaginationResponse<PlanForeign>>>(
+    '/plan/foreign/shop',
     params
   );
   return response.data;

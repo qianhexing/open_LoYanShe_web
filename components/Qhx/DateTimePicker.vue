@@ -4,7 +4,11 @@
     <div
       ref="triggerRef"
       class="trigger-input"
-      :class="{ 'has-value': displayValue, 'is-disabled': disabled }"
+      :class="{
+        'has-value': displayValue,
+        'is-disabled': disabled,
+        'primary-border': primaryBorder,
+      }"
       @click="openPicker"
     >
       <span class="trigger-text">{{ displayValue || placeholder }}</span>
@@ -227,6 +231,8 @@ const props = withDefaults(
     disabled?: boolean
     /** 是否开启时分秒选择，false 时只选日期，输出时间为 00:00:00 */
     enableTimePicker?: boolean
+    /** 触发框边框使用主题主色 */
+    primaryBorder?: boolean
   }>(),
   {
     placeholder: '选择日期时间',
@@ -234,7 +240,8 @@ const props = withDefaults(
     format: 'YYYY-MM-DD HH:mm:ss',
     clearable: true,
     disabled: false,
-    enableTimePicker: true
+    enableTimePicker: true,
+    primaryBorder: false,
   }
 )
 
@@ -656,8 +663,20 @@ watch(
 
 .trigger-input:focus-within,
 .trigger-input.has-value {
-  border-color: var(--qhx-primary, #3b82f6);
-  outline: 2px solid rgb(59 130 246 / 0.2);
+  border-color: var(--primary-color, var(--qhx-primary, #ff9eb5));
+  outline: 2px solid color-mix(in srgb, var(--primary-color, #ff9eb5) 22%, transparent);
+  outline-offset: -1px;
+}
+
+.trigger-input.primary-border {
+  border-color: var(--primary-color, #ff9eb5);
+}
+
+.trigger-input.primary-border:hover:not(.is-disabled),
+.trigger-input.primary-border:focus-within,
+.trigger-input.primary-border.has-value {
+  border-color: var(--primaryHover-color, var(--primary-color, #ff9eb5));
+  outline: 2px solid color-mix(in srgb, var(--primary-color, #ff9eb5) 22%, transparent);
   outline-offset: -1px;
 }
 

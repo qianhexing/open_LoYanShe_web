@@ -2,7 +2,7 @@
   <!-- compact：按月/按日列表紧凑项 -->
   <div
     v-if="variant === 'compact'"
-    class="relative px-2 py-1.5 bg-[#fff8f9] rounded-xl border border-qhx-primary/20 text-xs space-y-1"
+    class="plan-item-card relative px-2 py-1.5 rounded-xl border border-qhx-primary/20 text-xs space-y-1"
     :class="{ 'opacity-80': item.is_complete === 1 }"
   >
     <img
@@ -42,13 +42,13 @@
           </template>
           <div class="flex gap-1 flex-shrink-0 items-center flex-1" :class="{ 'ml-auto': isChildPlan }">
             <div class="flex gap-1 flex-1">
-              <button v-if="item.is_complete !== 1 && (isChildPlan || (item.have_money ?? 0) >= (item.need_money ?? 0))" class="px-1.5 py-0.5 text-[10px] bg-qhx-primary text-white rounded" @click.stop="$emit('complete', item.list_id)">{{ $t('plan.list.complete_btn') }}</button>
-              <button v-if="item.is_complete !== 1 && !isChildPlan && (!item.plan_list || item.plan_list.length === 0)" class="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] bg-qhx-primary text-white rounded" @click.stop="openAddModal($event)">
+              <button v-if="item.is_complete !== 1 && (isChildPlan || (item.have_money ?? 0) >= (item.need_money ?? 0))" class="px-1.5 py-0.5 text-[10px] bg-qhx-primary text-qhx-inverted rounded-full" @click.stop="$emit('complete', item.list_id)">{{ $t('plan.list.complete_btn') }}</button>
+              <button v-if="item.is_complete !== 1 && !isChildPlan && (!item.plan_list || item.plan_list.length === 0)" class="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] bg-qhx-primary text-qhx-inverted rounded-full" @click.stop="openAddModal($event)">
                 <UIcon name="i-heroicons-plus" class="w-2.5 h-2.5" />{{ $t('common.add') }}
               </button>
               <button
-                v-if="item.is_complete !== 1 && !isChildPlan && !hasLinkedClothes"
-                class="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] border border-qhx-primary text-qhx-primary rounded hover:bg-qhx-primary/5"
+                v-if="item.is_complete !== 1 && !isChildPlan"
+                class="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] border border-qhx-primary text-qhx-primary rounded-full hover:bg-qhx-primary/5"
                 @click.stop="$emit('link-clothes')"
               >
                 <UIcon name="i-heroicons-link" class="w-2.5 h-2.5" />{{ $t('plan.list.link_btn') }}
@@ -75,23 +75,32 @@
         <button class="p-0.5 text-red-500 flex-shrink-0" :title="$t('plan.list.delete_parent_title')" @click.stop="$emit('delete', item.parent_plan?.list_id)"><UIcon name="i-heroicons-trash" class="w-3 h-3" /></button>
       </div>
     </div>
-    <!-- 关联服饰 -->
-    <div
-      v-if="hasLinkedClothes"
-      class="flex items-center gap-1.5 pl-8 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 -mx-1 px-1 py-0.5 rounded"
-      @click="$emit('jump-clothes', wardrobeClothes!)"
-    >
-      <div class="w-4 h-4 rounded overflow-hidden flex-shrink-0 border border-gray-200 dark:border-gray-600">
-        <img :src="getClothesImgSrc()" class="w-full h-full object-cover" loading="lazy" alt="" />
+    <!-- 关联服饰（多件；仅右侧按钮进入） -->
+    <div v-if="hasLinkedClothes" class="pl-8 space-y-0.5">
+      <div
+        v-for="clothes in linkedClothesList"
+        :key="clothes.clothes_id"
+        class="flex items-center gap-1.5 -mx-1 px-1 py-0.5 rounded"
+      >
+        <div class="w-4 h-4 rounded overflow-hidden flex-shrink-0 border border-gray-200 dark:border-gray-600">
+          <img :src="getClothesImgSrc(clothes)" class="w-full h-full object-cover" loading="lazy" alt="" />
+        </div>
+        <span class="text-[10px] text-gray-500 truncate flex-1 min-w-0">{{ clothes.clothes_note || $t('plan.list.linked_clothes') }}</span>
+        <button
+          type="button"
+          class="flex-shrink-0 px-1.5 py-0.5 text-[10px] border border-qhx-primary text-qhx-primary rounded-full hover:bg-qhx-primary/5"
+          @click.stop="$emit('jump-clothes', clothes)"
+        >
+          {{ $t('plan.list.view_clothes') }}
+        </button>
       </div>
-      <span class="text-[10px] text-gray-500 truncate">{{ wardrobeClothes.clothes_note || $t('plan.list.linked_clothes') }}</span>
     </div>
   </div>
 
   <!-- full：全部视图完整卡片 -->
   <div
     v-else
-    class="bg-gradient-to-b from-[#fffbfc] to-[#fff7f8] rounded-2xl shadow-[0_6px_16px_rgba(255,158,181,0.10)] border border-qhx-primary/25 overflow-hidden hover:shadow-[0_8px_20px_rgba(255,158,181,0.14)] transition-shadow relative"
+    class="plan-item-card rounded-2xl border border-qhx-primary/25 overflow-hidden transition-shadow relative shadow-[0_6px_16px_color-mix(in_srgb,var(--primary-color)_10%,transparent)] hover:shadow-[0_8px_20px_color-mix(in_srgb,var(--primary-color)_14%,transparent)]"
     :class="{ 'opacity-85': item.is_complete === 1 }"
   >
     <img
@@ -140,7 +149,7 @@
             </h3>
           </div>
           <div class="flex items-center gap-1 flex-shrink-0 relative z-6">
-            <button v-if="item.is_complete !== 1" @click.stop="$emit('edit', item)" class="w-6 h-6 rounded-full bg-qhx-primary hover:bg-qhx-primaryHover flex items-center justify-center text-white" :title="$t('common.edit')">
+            <button v-if="item.is_complete !== 1" @click.stop="$emit('edit', item)" class="w-6 h-6 rounded-full bg-qhx-primary hover:bg-qhx-primaryHover flex items-center justify-center text-qhx-inverted" :title="$t('common.edit')">
               <UIcon name="i-heroicons-pencil" class="w-3 h-3" />
             </button>
             <button @click.stop="$emit('delete', item.list_id)" class="w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 flex items-center justify-center text-white" :title="$t('common.delete')">
@@ -156,14 +165,14 @@
           <span class="text-gray-700 dark:text-gray-300 font-medium">￥{{ formatMoney(item.have_money || 0) }}/{{ formatMoney(item.need_money || 0) }}</span>
         </div>
         <div class="flex items-center gap-2 my-1">
-          <button v-if="item.is_complete !== 1 && (!item.plan_list || item.plan_list.length === 0)" @click="openAddModal($event)" class="flex items-center gap-0.5 px-2 py-0.5 bg-qhx-primary hover:bg-qhx-primaryHover text-white text-xs rounded">
+          <button v-if="item.is_complete !== 1 && (!item.plan_list || item.plan_list.length === 0)" @click="openAddModal($event)" class="flex items-center gap-0.5 px-2 py-0.5 bg-qhx-primary hover:bg-qhx-primaryHover text-qhx-inverted text-xs rounded-full">
             <UIcon name="i-heroicons-plus" class="w-3 h-3" />{{ $t('common.add') }}
           </button>
-          <button v-if="item.is_complete !== 1" @click="$emit('complete', item.list_id)" class="px-2 py-0.5 text-xs bg-qhx-primary hover:bg-qhx-primaryHover text-white rounded">{{ $t('plan.list.complete_btn') }}</button>
+          <button v-if="item.is_complete !== 1" @click="$emit('complete', item.list_id)" class="px-2 py-0.5 text-xs bg-qhx-primary hover:bg-qhx-primaryHover text-qhx-inverted rounded-full">{{ $t('plan.list.complete_btn') }}</button>
           <button
-            v-if="item.is_complete !== 1 && !hasLinkedClothes"
+            v-if="item.is_complete !== 1"
             @click.stop="$emit('link-clothes')"
-            class="flex items-center gap-0.5 px-2 py-0.5 text-xs border border-qhx-primary text-qhx-primary hover:bg-qhx-primary/5 rounded"
+            class="flex items-center gap-0.5 px-2 py-0.5 text-xs border border-qhx-primary text-qhx-primary hover:bg-qhx-primary/5 rounded-full"
           >
             <UIcon name="i-heroicons-link" class="w-3 h-3" />{{ $t('plan.list.link_clothes_btn') }}
           </button>
@@ -177,43 +186,87 @@
       </div>
     </div>
 
-    <div v-if="hasLinkedClothes" class="mt-1 py-1 px-2 bg-gray-50 dark:bg-gray-900 rounded">
-      <div class="flex items-center gap-2">
-        <div @click="$emit('jump-clothes', wardrobeClothes!)" class="flex-1 flex items-center gap-2 min-w-0 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 -my-1 -mx-2 py-1 px-2 rounded">
+    <div v-if="hasLinkedClothes" class="mt-1 py-1 px-2 plan-item-sub rounded space-y-1">
+      <div
+        v-for="clothes in linkedClothesList"
+        :key="clothes.clothes_id"
+        class="flex items-center gap-2"
+      >
+        <div class="flex-1 flex items-center gap-2 min-w-0">
           <div class="w-6 h-6 rounded-full overflow-hidden flex-shrink-0">
-            <img :src="getClothesImgSrc()" class="w-full h-full object-cover" loading="lazy" />
+            <img :src="getClothesImgSrc(clothes)" class="w-full h-full object-cover" loading="lazy" />
           </div>
-          <span class="text-xs text-gray-600 dark:text-gray-400 truncate">{{ wardrobeClothes?.clothes_note || $t('plan.list.linked_clothes') }}</span>
+          <span class="text-xs text-gray-600 dark:text-gray-400 truncate">{{ clothes.clothes_note || $t('plan.list.linked_clothes') }}</span>
         </div>
-        <button v-if="item.is_complete !== 1" @click.stop="$emit('unlink-clothes')" class="w-6 h-6 flex items-center justify-center rounded-full text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0" :title="$t('plan.list.unlink_title')">
+        <button
+          type="button"
+          class="flex-shrink-0 px-2 py-0.5 text-[10px] border border-qhx-primary text-qhx-primary rounded-full hover:bg-qhx-primary/5"
+          @click.stop="$emit('jump-clothes', clothes)"
+        >
+          {{ $t('plan.list.view_clothes') }}
+        </button>
+        <button
+          v-if="item.is_complete !== 1"
+          type="button"
+          class="w-6 h-6 flex items-center justify-center rounded-full text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
+          :title="$t('plan.list.unlink_title')"
+          @click.stop="$emit('unlink-clothes', clothes)"
+        >
           <UIcon name="i-heroicons-trash" class="w-3.5 h-3.5" />
         </button>
       </div>
     </div>
-    <div v-if="hasChildren && isExpanded" class="ml-4 pb-2 pr-2 border-l-2 border-blue-200 dark:border-blue-800 pl-3 space-y-1">
-      <div v-for="child in item.plan_list" :key="child.list_id" class="flex items-center justify-between py-1.5 px-2 bg-gray-50 dark:bg-gray-900 rounded text-xs">
+    <div v-if="hasChildren && isExpanded" class="ml-4 pb-2 pr-2 border-l-2 border-qhx-primary/25 pl-3 space-y-1">
+      <div
+        v-for="child in item.plan_list"
+        :key="child.list_id"
+        class="flex items-center justify-between py-1.5 px-2 plan-item-sub rounded-lg text-xs"
+      >
         <div class="flex items-center gap-2 flex-1 min-w-0">
-          <div class="w-0.5 h-4 bg-blue-400 rounded flex-shrink-0"></div>
+          <div class="w-0.5 h-4 bg-qhx-primary/70 rounded flex-shrink-0"></div>
           <span class="font-medium">￥{{ formatMoney(child.need_money || 0) }}</span>
           <span v-if="child.plan_note" class="text-gray-500 truncate">{{ child.plan_note }}</span>
           <span v-if="child.end_time && child.is_complete !== 1" class="text-orange-600 dark:text-orange-400 font-semibold">{{ $t('plan.list.balance_suffix') }}{{ formatEndTime(child.end_time) }}</span>
           <span v-else-if="child.end_time" class="text-gray-400">{{ $t('plan.list.balance_suffix') }}{{ formatEndTime(child.end_time) }}</span>
         </div>
-        <button v-if="child.is_complete !== 1" @click="$emit('complete', child.list_id)" class="px-2 py-0.5 text-xs bg-qhx-primary text-white rounded flex-shrink-0">{{ $t('plan.list.complete_btn') }}</button>
+        <button v-if="child.is_complete !== 1" @click="$emit('complete', child.list_id)" class="px-2 py-0.5 text-xs bg-qhx-primary text-qhx-inverted rounded-full flex-shrink-0">{{ $t('plan.list.complete_btn') }}</button>
         <span v-else class="text-gray-400 text-xs flex-shrink-0 w-10 h-10">{{ $t('plan.list.completed_label') }}</span>
       </div>
     </div>
   </div>
 
   <!-- 金额加减弹窗：正数加、负数减（compact 和 full 共用） -->
-  <QhxModal v-model="showAddModal" :trigger-position="addModalClickPosition" @close="addMoneyInput = ''">
+  <QhxModal
+    v-model="showAddModal"
+    :trigger-position="addModalClickPosition"
+    :bottom-inset="tabBarInsetPx"
+    @close="addMoneyInput = ''"
+  >
     <div class="p-6 w-[320px] max-md:w-[90vw] bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-700/50">
       <h3 class="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3">{{ $t('plan.list.money_adjust_title') }}</h3>
       <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">{{ $t('plan.list.money_adjust_hint') }}</p>
-      <UInput v-model="addMoneyInput" type="number" :placeholder="$t('plan.list.money_input_placeholder')" size="sm" class="mb-4" :ui="{ padding: { sm: 'px-3 py-2' } }" />
+      <input
+        v-model="addMoneyInput"
+        type="number"
+        :placeholder="$t('plan.list.money_input_placeholder')"
+        class="mb-4 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30 dark:border-gray-600 dark:bg-gray-900/40 dark:text-gray-100"
+      >
       <div class="flex gap-2">
-        <UButton class="flex-1" color="gray" variant="ghost" @click="showAddModal = false">{{ $t('common.cancel') }}</UButton>
-        <UButton class="flex-1" color="primary" :loading="addLoading" :disabled="!addMoneyNum" @click="handleAddMoney">{{ $t('common.confirm') }}</UButton>
+        <button
+          type="button"
+          class="inline-flex flex-1 items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          @click="showAddModal = false"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex flex-1 items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-qhx-inverted hover:bg-qhx-primaryHover disabled:opacity-50"
+          :disabled="addLoading || !addMoneyNum"
+          @click="handleAddMoney"
+        >
+          {{ addLoading ? $t('common.loading') : $t('common.confirm') }}
+        </button>
       </div>
     </div>
   </QhxModal>
@@ -240,7 +293,9 @@ const props = withDefaults(
     addLoading?: boolean
     hasChildren?: boolean
     isExpanded?: boolean
+    /** @deprecated 优先用 wardrobeClothesList */
     wardrobeClothes?: WardrobeClothes
+    wardrobeClothesList?: WardrobeClothes[]
     imageParams?: string
   }>(),
   { variant: 'compact', addLoading: false, hasChildren: false, isExpanded: false, imageParams: '' }
@@ -255,9 +310,16 @@ const emit = defineEmits<{
   click: [item: PlanList]
   'add-money': [money: number]
   'link-clothes': []
-  'unlink-clothes': []
+  'unlink-clothes': [clothes: WardrobeClothes]
   'jump-clothes': [clothes: WardrobeClothes]
 }>()
+
+const configStore = useConfigStore()
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
 
 const showAddModal = ref(false)
 const addMoneyInput = ref('')
@@ -282,14 +344,30 @@ const handleAddMoney = () => {
   addMoneyInput.value = ''
 }
 
-const configStore = useConfigStore()
-
 const isChildPlan = computed(() => {
   const item = props.item
   return !!(item.parent_plan || (item.parent_id && item.parent_id > 0))
 })
 
-const hasLinkedClothes = computed(() => !!props.wardrobeClothes?.clothes_id)
+/** 归一化关联服饰列表（后端 list + 兼容单件字段） */
+const linkedClothesList = computed((): WardrobeClothes[] => {
+  const fromProp = props.wardrobeClothesList
+  if (Array.isArray(fromProp) && fromProp.length) {
+    return fromProp.filter((c) => !!c?.clothes_id)
+  }
+  const fromItem = props.item.wardrobe_clothes_list
+  if (Array.isArray(fromItem) && fromItem.length) {
+    return fromItem.filter((c) => !!c?.clothes_id)
+  }
+  const single = props.wardrobeClothes || props.item.wardrobe_clothes
+  if (Array.isArray(single)) return single.filter((c) => !!c?.clothes_id)
+  if (single?.clothes_id) return [single]
+  return []
+})
+
+const primaryClothes = computed(() => linkedClothesList.value[0])
+
+const hasLinkedClothes = computed(() => linkedClothesList.value.length > 0)
 
 const formatMoney = (money: number | undefined): string => {
   if (money === undefined || money === null) return '0'
@@ -348,7 +426,7 @@ const planCoverPaths = computed(() => parsePlanCoverPaths(rawPlanCover.value))
 
 const planCoverCount = computed(() => {
   if (planCoverPaths.value.length) return planCoverPaths.value.length
-  if (props.wardrobeClothes?.clothes_img) return 1
+  if (primaryClothes.value?.clothes_img) return 1
   return 1
 })
 
@@ -358,7 +436,7 @@ const planCoverThumbSrcs = computed(() => {
   if (paths.length) {
     return paths.map((p) => resolveImgUrl(p))
   }
-  const clothes = props.wardrobeClothes
+  const clothes = primaryClothes.value
   if (clothes?.clothes_img) return [resolveImgUrl(clothes.clothes_img)]
   return [`${BASE_IMG}${PLAN_COVER_DEFAULT}`]
 })
@@ -368,7 +446,7 @@ const isMultiCover = computed(() => planCoverPaths.value.length > 1)
 const getPlanCoverSrc = (): string => {
   const first = firstPlanCoverPath(rawPlanCover.value)
   if (first) return resolveImgUrl(first)
-  const clothes = props.wardrobeClothes
+  const clothes = primaryClothes.value
   if (clothes?.clothes_img) return resolveImgUrl(clothes.clothes_img)
   return `${BASE_IMG}${PLAN_COVER_DEFAULT}`
 }
@@ -377,15 +455,15 @@ const getPlanCoverSrc = (): string => {
 const getPlanCoverSrcList = (): string[] => {
   const paths = planCoverPaths.value
   if (paths.length) return paths.map((p) => resolveImgUrl(p, false))
-  const clothes = props.wardrobeClothes
+  const clothes = primaryClothes.value
   if (clothes?.clothes_img) return [resolveImgUrl(clothes.clothes_img, false)]
   return [`${BASE_IMG}${PLAN_COVER_DEFAULT}`]
 }
 
-const getClothesImgSrc = (): string => {
-  const clothes = props.wardrobeClothes
-  if (!clothes?.clothes_img) return ''
-  return resolveImgUrl(clothes.clothes_img)
+const getClothesImgSrc = (clothes?: WardrobeClothes): string => {
+  const target = clothes || primaryClothes.value
+  if (!target?.clothes_img) return ''
+  return resolveImgUrl(target.clothes_img)
 }
 
 const getTimeDifferenceText = (endTime: Date | string | undefined): string => {
@@ -401,3 +479,41 @@ const getTimeDifferenceText = (endTime: Date | string | undefined): string => {
   }
 }
 </script>
+
+<style scoped>
+/* 自定义主题：--plan-item-bg = iOS listSurface（抬升后与页底区分）；否则主色浅底 */
+.plan-item-card {
+  background: var(
+    --plan-item-bg,
+    color-mix(in srgb, var(--plan-surface, #fffbfc) 88%, var(--primary-color, #ff9eb5) 12%)
+  );
+  border-color: color-mix(in srgb, var(--primary-color, #ff9eb5) 22%, transparent);
+}
+
+/* 子层：贴合卡片底色做轻微压深，避免再叠主色显得突兀 */
+.plan-item-sub {
+  background: color-mix(
+    in srgb,
+    var(
+      --plan-item-bg,
+      color-mix(in srgb, var(--plan-surface, #fffbfc) 88%, var(--primary-color, #ff9eb5) 12%)
+    )
+      90%,
+    #000000 6%
+  );
+  border: 1px solid color-mix(in srgb, var(--primary-color, #ff9eb5) 14%, transparent);
+}
+
+:global(html.dark) .plan-item-sub,
+:global(.dark) .plan-item-sub {
+  background: color-mix(
+    in srgb,
+    var(
+      --plan-item-bg,
+      color-mix(in srgb, var(--plan-surface, #1f2937) 88%, var(--primary-color, #ff9eb5) 12%)
+    )
+      86%,
+    #ffffff 8%
+  );
+}
+</style>

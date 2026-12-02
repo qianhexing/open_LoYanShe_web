@@ -21,24 +21,46 @@ export type CommunityDetailThemeStyle = {
   backgroundPath?: string | null
 }
 
-function hexToRgba(color: string, opacity: number) {
-  const alpha = Math.min(1, Math.max(0, opacity))
-  if (!color || typeof color !== 'string') return `rgba(255, 255, 255, ${alpha})`
+function parseHexRgb(color: string): { r: number; g: number; b: number } | null {
+  if (!color || typeof color !== 'string') return null
   let hex = color.trim()
   if (hex.startsWith('#')) hex = hex.slice(1)
   if (/^[A-Fa-f0-9]{3}$/.test(hex)) {
     hex = hex.split('').map((c) => c + c).join('')
   }
-  if (!/^[A-Fa-f0-9]{6}$/.test(hex)) return `rgba(255, 255, 255, ${alpha})`
-  const r = Number.parseInt(hex.slice(0, 2), 16)
-  const g = Number.parseInt(hex.slice(2, 4), 16)
-  const b = Number.parseInt(hex.slice(4, 6), 16)
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+  if (!/^[A-Fa-f0-9]{6}$/.test(hex)) return null
+  return {
+    r: Number.parseInt(hex.slice(0, 2), 16),
+    g: Number.parseInt(hex.slice(2, 4), 16),
+    b: Number.parseInt(hex.slice(4, 6), 16),
+  }
+}
+
+function hexToRgba(color: string, opacity: number) {
+  const alpha = Math.min(1, Math.max(0, opacity))
+  const rgb = parseHexRgb(color)
+  if (!rgb) return `rgba(255, 255, 255, ${alpha})`
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`
+}
+
+/** 半透明叠色（对齐 iOS ThemeConfig.composite） */
+function compositeRgba(
+  top: { r: number; g: number; b: number; a: number },
+  bottom: { r: number; g: number; b: number; a: number },
+): string {
+  const outA = top.a + bottom.a * (1 - top.a)
+  if (outA < 0.0001) return 'transparent'
+  const r = Math.round((top.r * top.a + bottom.r * bottom.a * (1 - top.a)) / outA)
+  const g = Math.round((top.g * top.a + bottom.g * bottom.a * (1 - top.a)) / outA)
+  const b = Math.round((top.b * top.a + bottom.b * bottom.a * (1 - top.a)) / outA)
+  const a = Math.round(outA * 1000) / 1000
+  return `rgba(${r}, ${g}, ${b}, ${a})`
 }
 
 /**
  * 对齐 uniapp `buildListBoxSurfaceColor`：内容卡片底色 = backColor @ back_opacity。
  * 无 backColor 时用白底 + 透明度。
+ * 注意：与页底同色时 item 会「融进」背景，列表卡请优先用 `buildElevatedListSurfaceColor`。
  */
 export function buildJournalCardSurfaceColor(
   theme: CommunityDetailThemeStyle | null | undefined,
@@ -48,6 +70,32 @@ export function buildJournalCardSurfaceColor(
   const opacity = Math.min(1, Math.max(0, theme.back_opacity ?? 1))
   if (theme.backColor) return hexToRgba(theme.backColor, opacity)
   return `rgba(255, 255, 255, ${Math.min(1, Math.max(0, opacity * 0.88))})`
+}
+
+/**
+ * 对齐 iOS `ThemeConfig.listSurfaceColor` / `elevatedSurface`：
+ * 在 backColor 上叠半透明白抬升，使列表 item 与页底（backColor@opacity）区分开。
+ * - boost 0.10 → 主页帖子卡 / 定尾计划 item
+ * - boost 0.16 → 顶栏 / Feed 条
+ */
+export function buildElevatedListSurfaceColor(
+  theme: CommunityDetailThemeStyle | null | undefined,
+  options?: { boost?: number; dark?: boolean },
+): string | null {
+  if (!theme) return null
+  if (!theme.backColor && !theme.backgroundPath) return null
+  const boost = options?.boost ?? 0.1
+  const dark = options?.dark === true
+  const backOpacity = Math.min(1, Math.max(0, theme.back_opacity ?? 1))
+  const baseAlpha = Math.min(1, Math.max(0.28, backOpacity * 0.85))
+  const liftAlpha = dark
+    ? Math.min(0.28, 0.14 + boost)
+    : Math.min(0.82, 0.52 + boost)
+  const rgb = parseHexRgb(theme.backColor || '#ffffff') || { r: 255, g: 255, b: 255 }
+  return compositeRgba(
+    { r: 255, g: 255, b: 255, a: liftAlpha },
+    { r: rgb.r, g: rgb.g, b: rgb.b, a: baseAlpha },
+  )
 }
 
 function preloadImage(url: string): Promise<boolean> {

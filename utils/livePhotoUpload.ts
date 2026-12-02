@@ -128,6 +128,8 @@ export interface LiveVideoProcessFail {
   ok: false
   error: string
   reason?: 'duration' | 'format' | 'decode'
+  /** reason=duration 时的视频实际时长（秒） */
+  duration?: number
 }
 
 export type LiveVideoProcessResult = LiveVideoProcessOk | LiveVideoProcessFail
@@ -136,6 +138,7 @@ function durationFail(duration: number): LiveVideoProcessFail {
   return {
     ok: false,
     reason: 'duration',
+    duration,
     error: liveDurationExceededMessage(duration),
   }
 }

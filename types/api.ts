@@ -252,6 +252,8 @@ export interface Library {
   is_collect?: number;
   is_wardrobe?: number;
   examin?: number;
+  /** 审核意见（驳回等原因） */
+  examin_reason?: string | null;
   complete?: boolean;
   /** 综合评分（总分，0–5） */
   score?: number;
@@ -692,6 +694,11 @@ export interface Community extends ContentI18nFields {
   is_lock?: number
   vote_id?: number
   display_badge?: string
+  /** 双向拉黑等：正文不可见，前端展示中性占位文案 */
+  content_unavailable?: boolean
+  unavailable_code?: string
+  /** 当前用户是否已拉黑作者（便于解除） */
+  is_black?: boolean
 
   // 关联字段
   user?: User
@@ -752,6 +759,13 @@ export interface User {
   access_level?: number
   /** 个人空间展示的小窝场景 ID */
   sence_id?: number
+  /** 双向拉黑等：空间内容不可见 */
+  content_unavailable?: boolean
+  unavailable_code?: string
+  /** 当前用户是否已拉黑该用户 */
+  is_black?: boolean | number
+  collect_count?: number
+  is_collect?: boolean | number
 }
 export interface Avatar {
   frame_id: number,
@@ -1184,8 +1198,37 @@ export interface PlanList {
   clothes_id?: number
   is_email?: number
   plan_list?: PlanList[]
+  /** 兼容旧字段：首个关联服饰 */
   wardrobe_clothes?: WardrobeClothes
+  /** 一计划多服饰 */
+  wardrobe_clothes_list?: WardrobeClothes[]
   parent_plan?: ParentPlanSummary
+}
+
+/**
+ * 定尾计划投稿关联（plan_foreign）
+ * pk_type：0 店铺 · 2 图鉴（与 sence_foreign 一致）
+ */
+export interface PlanForeignTarget {
+  pk_type: number
+  pk_id: number
+  foreign_id?: number
+  shop?: { shop_id: number; shop_name?: string; shop_logo?: string } | null
+  library?: { library_id: number; name?: string; cover?: string } | null
+}
+
+export interface PlanForeign {
+  foreign_id: number
+  list_id: number
+  pk_type: number
+  pk_id: number
+  create_time?: string | Date
+  user_id?: number
+  is_enable?: number
+  /** 关联的母计划（含 plan_list 子阶段） */
+  plan?: PlanList
+  /** 店铺聚合列表时的来源（直投店铺 / 图鉴） */
+  targets?: PlanForeignTarget[]
 }
 
 /**

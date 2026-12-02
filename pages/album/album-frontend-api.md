@@ -319,6 +319,7 @@ POST /album/foregin/update
 ```
 
 - `pk_type === 0` 时 `cover` 必填
+- `cover` 为逗号分隔的路径串，支持**实况图**：元素为 `xxx.mp4` 时，同名 `xxx.jpg` 为封面（与社区 `img_list` 一致）。前端上传实况走 `uploadPairedLiveToOSS`，后端只需原样存储
 - 子目标列表中查看 `album_foreign`（打卡记录）、`is_achieved`、`progress`
 
 ---

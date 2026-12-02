@@ -41,6 +41,16 @@ interface DetailResponse extends PaginationParams {
   /** 图鉴上传者 */
   upload_user?: User
 }
+export interface UserLibraryStatistics {
+  count_library_insert: { create_time: string; total: number }[]
+}
+/** 当前用户图鉴上传统计（近 7 日） */
+export async function getUserLibraryStatistics(): Promise<UserLibraryStatistics> {
+  const response = await use$Get<BaseResponse<UserLibraryStatistics>>(
+    '/user/library/statistics'
+  )
+  return response.data
+}
 export async function getLibraryDetail(
   params: DetailParams
 ): Promise<DetailResponse> {
@@ -281,6 +291,38 @@ export interface ReviewSubmitParams {
 }
 export async function submitLibraryReview(params: ReviewSubmitParams): Promise<void> {
   const response = await use$Post<BaseResponse<void>>('/library/review/submit', params)
+  return response.data
+}
+
+/** 图鉴审核队列项（POST /library/review/list） */
+export interface LibraryReviewListItem {
+  history_id?: number
+  library_id: number
+  user_id?: number
+  is_apply?: number
+  /** 0 新建 / 1 修改 / 2 纠错 */
+  type?: number
+  name?: string
+  date?: string
+  create_time?: string
+  library: Library
+}
+
+/** 获取待审核图鉴队列 */
+export async function getLibraryExaminAll(): Promise<LibraryReviewListItem[]> {
+  const response = await use$Post<BaseResponse<LibraryReviewListItem[]>>('/library/review/list', {})
+  return response.data
+}
+
+export interface UpdateLibraryExaminParams {
+  library_id: number
+  examin: number
+  examin_reason?: string | null
+}
+
+/** 提交新建图鉴审核结果 */
+export async function updateLibraryExamin(params: UpdateLibraryExaminParams): Promise<void> {
+  const response = await use$Post<BaseResponse<void>>('/library/examin', params)
   return response.data
 }
 

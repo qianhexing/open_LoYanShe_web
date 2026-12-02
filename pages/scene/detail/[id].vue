@@ -85,6 +85,11 @@ import {
 // @ts-ignore - 缺少类型定义
 import InfiniteGridHelper from '@plackyfantacky/three.infinitegridhelper';
 
+/** Three / WebGL 页不做 SSR，避免服务端执行浏览器 API（如 requestAnimationFrame） */
+definePageMeta({
+  ssr: false,
+})
+
 const sceneStore = useSceneStore()
 const configStore = useConfigStore()
 const isMobile = computed(() => configStore.isMobile)

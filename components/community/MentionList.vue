@@ -137,10 +137,8 @@ function mediaSrc(raw: string): string | null {
 function selectItem(index: number) {
   const item = props.items[index]
   if (item) {
-    props.command({
-      id: item.id,
-      label: item.label,
-    })
+    // 透传整项，便于 # 类型行 / 图鉴缩略图等扩展字段被 command 使用
+    props.command({ ...item })
   }
 }
 

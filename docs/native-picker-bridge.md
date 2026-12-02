@@ -5,7 +5,7 @@
 
 | 壳 | 原生选图 / Live | 说明 |
 | --- | --- | --- |
-| **iOS** | 已接 | `canUseNativePicker()` 为真，走本文协议 |
+| **iOS** | 已接 | `canUseNativePicker()` 为真，走本文协议；Live 对接 / 静默降级问题见 [native-picker-ios.md](./native-picker-ios.md) |
 | **Android** | **已接** | 同协议；`canUseNativePicker()` 含 Android 壳；细节见 [native-picker-android.md](./native-picker-android.md) |
 
 ---
@@ -102,6 +102,29 @@ if (canUseNativePicker()) {
 | `initialTab` | `image` \| `video` |
 | `allowLive` | 图片 Tab 是否可选 Live |
 | `maxLiveDurationSec` | Live / 短视频上限（默认 8） |
+| `quality` | `high`（默认，压缩 2560 边长 / q90）\|`original`（原图：JPEG 去 GPS 后原样上传，超限回退高画质重编码）。Web 按压缩开关映射：压缩关 = `original` |
+| `remoteUpload` | `true` 时原生只在本地暂存，回包只带 `pendingId` / `posterPendingId`，不带 Base64、不上传 OSS。**提交时**由 H5 经 `uploadNativePick` 让原生上传。**仅安卓协议 ≥ 4 时发送**（`ANDROID_NATIVE_REMOTE_UPLOAD_MIN_VERSION`） |
+
+#### 待上传条目（`remoteUpload: true`，协议 v4）
+
+```json
+{
+  "kind": "image",
+  "pendingId": "<32 位 hex 暂存 id>",
+  "previewBase64": "<JPEG 缩略图 Base64，仅显示用>",
+  "mime": "image/jpeg",
+  "fileName": "img_<ts>.jpg",
+  "byteLength": 1234567,
+  "width": 4032,
+  "height": 3024
+}
+```
+
+- `kind: "live"`：`pendingId` = 视频暂存 id，`posterPendingId` = 封面暂存 id。
+- `kind: "video"`：同上，`posterPendingId` 可选（无封面的视频不进入成对流程）。
+- H5 侧：`itemToPreviewable` 生成占位 `File` 并登记到 `utils/nativePendingFile.ts`（同一条目的文件共享一个「待上传组」）。`uploadFileToOSS` / `uploadPairedLiveToOSS` 命中登记时调用组的 `resolve()`：首次向原生发送 `uploadNativePick`，结果缓存，父页面无需改动。
+- 挑选阶段 **不上传**：删除预览 / 取消 / 未提交都不会在 OSS 留下对象。
+- `video` 条目没有可播放的 blob 地址（`videoUrl` 为空），灯箱中只显示封面。
 
 ### 2.2 下行 `nativePickerOpened`（建议，拉起 UI 后立刻发）
 
@@ -186,7 +209,7 @@ if (canUseNativePicker()) {
 2. 已声明能力后若仍在短窗口内收不到 `nativePickerOpened` / `Result`，标记本会话 unsupported 并回退 input。  
 3. 「拖拽图片到这里上传」仅桌面浏览器；手机 / 原生壳不显示。  
 4. Live / 视频 Base64 体积大，尽快转 File 并上传。  
-5. **`requestId` 必须匹配**。Android：[native-picker-android.md](./native-picker-android.md)。
+5. **`requestId` 必须匹配**。Android：[native-picker-android.md](./native-picker-android.md)；iOS Live：[native-picker-ios.md](./native-picker-ios.md)。
 
 ---
 
@@ -210,3 +233,6 @@ if (canUseNativePicker()) {
 | 2026-11-10 | 无桥 / post 失败回退 input；手机隐藏拖拽上传区 |
 | 2026-11-10 | Android 已接；`canUseNativePicker` 含 Android |
 | 2026-11-10 | 旧版有桥无事件：需能力声明才走原生；否则同步 input（保手势）；增 `nativePickerOpened` |
+| 2026-12-01 | 协议 v3（安卓）：`quality` / `remoteUpload`；远端直传 `remoteKey` / `posterRemoteKey`；H5 登记占位文件跳过二次上传 |
+| 2026-12-01 | 协议 v4（安卓）：`remoteUpload` 改为挑选阶段仅暂存（回包 `pendingId`），H5 提交时经 `uploadNativePick` 上传；实况封面与视频同 basename 成对上传；缩略图 `previewBase64` |
+| 2026-12-02 | 增补 iOS Live 对接文档链接（静默降级为静图问题） |

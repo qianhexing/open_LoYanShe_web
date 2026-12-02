@@ -388,71 +388,97 @@
         <UFormGroup :label="t('addLibrary.library_pattern')" v-if="shouldShowField('library_pattern')"
           :class="getHighlightClass('library_pattern')">
           <div class="flex flex-col gap-2 m-1" v-if="library.library_pattern_list.length > 0">
-            <div v-for="(item, index) in library.library_pattern_list" :key="`pattern-${index}-${item.library_pattern.wiki_id}`"
-              class="flex items-center gap-2 flex-wrap">
-              <div
-                class="relative w-16 h-16 shrink-0 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-800"
-                :title="isReviewMode ? '' : '点击或拖拽上传版型封面（可选）'"
-                @dragover.prevent="onPatternCoverDragOver"
-                @drop.prevent="onPatternCoverDrop(item, $event)"
-              >
-                <img
-                  v-if="getPatternCoverPreview(item)"
-                  :src="getPatternCoverPreview(item)"
-                  :alt="item.library_pattern.wiki_name"
-                  class="absolute inset-0 w-full h-full object-cover"
-                />
-                <div
-                  v-else
-                  class="absolute inset-0 flex items-center justify-center text-[10px] leading-tight text-center text-gray-400 dark:text-gray-500 px-0.5"
-                >
-                  暂无封面
+            <div v-for="(item, index) in library.library_pattern_list" :key="getPatternItemKey(item)"
+              class="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
+              <div class="flex items-center gap-2 sm:gap-3">
+                <div class="w-16 shrink-0" :title="isReviewMode ? '' : '点击上传版型封面（可选）'">
+                  <QhxImagePicker
+                    v-if="!isReviewMode || getPatternCoverPreview(item)"
+                    compact
+                    :multiple="false"
+                    :max="1"
+                    :disabled="isReviewMode"
+                    :initial-image-paths="getPatternCoverInitialPaths(item)"
+                    @update:files="onPatternCoverFiles(item, $event)"
+                  />
+                  <div
+                    v-else
+                    class="flex h-16 w-16 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 px-0.5 text-center text-[10px] leading-tight text-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-500"
+                  >
+                    暂无封面
+                  </div>
+                </div>
+                <div class="min-w-0 shrink-0">
+                  <QhxTag>{{ item.library_pattern.wiki_name }}</QhxTag>
                 </div>
                 <input
+                  v-model="item.note"
+                  :disabled="isReviewMode"
+                  type="text"
+                  :placeholder="t('addLibrary.pattern_note_placeholder')"
+                  class="min-w-0 flex-1 rounded-full border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800"
+                />
+                <button
                   v-if="!isReviewMode"
-                  type="file"
-                  accept="image/*"
-                  class="absolute inset-0 z-[1] opacity-0 cursor-pointer"
-                  @change="onPatternCoverFileChange(item, $event)"
-                  @dragover.prevent="onPatternCoverDragOver"
-                  @drop.prevent.stop="onPatternCoverDrop(item, $event)"
-                />
-                <UButton
-                  v-if="!isReviewMode && getPatternCoverPreview(item)"
-                  icon="i-heroicons-x-mark"
-                  color="red"
-                  size="2xs"
-                  variant="soft"
-                  class="absolute top-0.5 right-0.5 z-[2]"
-                  @click.stop="clearPatternCover(item)"
-                />
+                  type="button"
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
+                  aria-label="移除版型"
+                  @click="removePatternFromList(index)"
+                >
+                  <UIcon name="ant-design:close-outlined" class="text-sm" />
+                </button>
               </div>
-              <QhxTag>{{ item.library_pattern.wiki_name }}</QhxTag>
-              <UInput v-model="item.library_price" :disabled="isReviewMode" type="number"
-                :placeholder="t('addLibrary.price_placeholder')" class="w-36" :ui="{
-                  base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary',
-                  rounded: 'rounded-full',
-                  padding: { xs: 'px-4 py-2' },
-                  color: {
-                    white: {
-                      outline: 'bg-gray-50 dark:bg-gray-800 ring-1 ring-gray-300 dark:ring-gray-600 focus:ring-2 focus:ring-qhx-primary'
-                    }
-                  }
-                }" />
-              <UInput v-model="item.note" :disabled="isReviewMode"
-                :placeholder="t('addLibrary.pattern_note_placeholder')" class="w-40" :ui="{
-                  base: 'focus:ring-2 focus:ring-qhx-primary focus:border-qhx-primary',
-                  rounded: 'rounded-full',
-                  padding: { xs: 'px-4 py-2' },
-                  color: {
-                    white: {
-                      outline: 'bg-gray-50 dark:bg-gray-800 ring-1 ring-gray-300 dark:ring-gray-600 focus:ring-2 focus:ring-qhx-primary'
-                    }
-                  }
-                }" />
-              <UIcon v-if="!isReviewMode" name="ant-design:close-outlined"
-                class="text-sm cursor-pointer text-gray-500 hover:text-gray-700"
-                @click="removePatternFromList(index)" />
+              <div class="flex flex-col gap-3">
+                <div
+                  v-for="stageKind in PATTERN_STAGE_KINDS"
+                  :key="`${getPatternItemKey(item)}-${stageKind}`"
+                  class="rounded-xl border border-gray-100 bg-gray-50/80 p-2.5 dark:border-gray-700 dark:bg-gray-800/60"
+                >
+                  <div class="mb-2 flex items-center gap-2">
+                    <span class="px-1 text-xs font-medium text-gray-600 dark:text-gray-300">{{ stageKind }}（选填）</span>
+                    <input
+                      :value="getPatternStage(item, stageKind).amount ?? ''"
+                      :disabled="isReviewMode"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      :placeholder="stageKind"
+                      inputmode="decimal"
+                      class="min-w-0 flex-1 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900"
+                      @input="onPatternStageAmountInput(item, stageKind, $event)"
+                    />
+                  </div>
+                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <QhxDateTimePicker
+                      :model-value="getPatternStage(item, stageKind).time[0] || null"
+                      placeholder="开始时间（选填）"
+                      :disabled="isReviewMode"
+                      format="YYYY-MM-DD HH:mm:ss"
+                      @update:model-value="setPatternStageTime(item, stageKind, 0, $event)"
+                    />
+                    <QhxDateTimePicker
+                      :model-value="getPatternStage(item, stageKind).time[1] || null"
+                      placeholder="结束时间（选填）"
+                      :disabled="isReviewMode"
+                      format="YYYY-MM-DD HH:mm:ss"
+                      @update:model-value="setPatternStageTime(item, stageKind, 1, $event)"
+                    />
+                  </div>
+                </div>
+                <label class="flex flex-col gap-1">
+                  <span class="px-1 text-xs text-gray-500 dark:text-gray-400">
+                    价格<template v-if="isPatternPriceLocked(item)">（定金+尾款）</template>
+                  </span>
+                  <input :value="item.library_price ?? ''" :disabled="isReviewMode || isPatternPriceLocked(item)"
+                    type="number" min="0" step="0.01" inputmode="decimal"
+                    :placeholder="t('addLibrary.price_placeholder')"
+                    class="w-full rounded-full border px-3 py-2 text-sm outline-none focus:border-qhx-primary focus:ring-2 focus:ring-qhx-primary/30 disabled:cursor-not-allowed"
+                    :class="isPatternPriceLocked(item)
+                      ? 'border-qhx-primary/40 bg-qhx-primary/10 font-medium text-qhx-primary dark:bg-qhx-primary/20'
+                      : 'border-gray-200 bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800'"
+                    @input="onPatternPriceInput(item, $event)" />
+                </label>
+              </div>
             </div>
           </div>
           <UButton v-if="!isReviewMode" color="primary" size="sm" @click="showChooseWiki('library_pattern')">{{
@@ -494,6 +520,12 @@
                   class="text-sm text-gray-600 dark:text-gray-400"
                 >
                   ¥{{ item.library_price }}
+                </span>
+                <span
+                  v-if="formatPatternStagesSummary(item)"
+                  class="text-xs text-gray-500 dark:text-gray-400"
+                >
+                  （{{ formatPatternStagesSummary(item) }}）
                 </span>
                 <span
                   v-if="item.note"
@@ -1097,6 +1129,11 @@ import {
 } from '@/api/vector'
 import { uploadFileToOSS, uploadImageOSS, uploadTempFileToOSS } from '@/utils/ossUpload'
 import { BASE_IMG } from '@/utils/ipConfig'
+import {
+  isAndroidWebview,
+  isIosWebview,
+  navigateBackInShell,
+} from '@/utils/nativeShell'
 import dayjs from 'dayjs'
 const { t } = useI18n()
 const { navigateToLogin } = useLoginRedirect()
@@ -1126,9 +1163,27 @@ interface LibraryItem {
   name: string
 }
 
+/** 版型定金/尾款阶段时间：[开始, 结束] YYYY-MM-DD HH:mm:ss */
+type LibraryPatternStageTime = [string, string]
+type LibraryPatternStageKind = '定金' | '尾款'
+
+interface LibraryPatternStageRecord {
+  stage: LibraryPatternStageKind
+  amount?: number | null
+  time?: LibraryPatternStageTime | null
+}
+
+interface LibraryPatternStageItem {
+  stage: LibraryPatternStageKind
+  amount?: number
+  time: LibraryPatternStageTime
+}
+
 interface LibraryPatternPriceRecord {
   library_pattern: string
   library_price?: number | null
+  /** 定金/尾款阶段（金额 + 时间），写入 json_data.sku[].stages */
+  stages?: LibraryPatternStageRecord[] | null
   /** 版型备注（SKU 同级自定义字符串） */
   note?: string | null
   cover?: string | null
@@ -1137,6 +1192,8 @@ interface LibraryPatternPriceRecord {
 interface LibraryPatternPriceItem {
   library_pattern: Wiki
   library_price?: number
+  /** 表单态始终含定金、尾款两项 */
+  stages: LibraryPatternStageItem[]
   /** 版型备注（SKU 同级自定义字符串） */
   note?: string
   cover?: string
@@ -1234,6 +1291,58 @@ const parseLibraryJsonData = (jsonData: unknown): Record<string, unknown> => {
   return {}
 }
 
+const emptyPatternStageTime = (): LibraryPatternStageTime => ['', '']
+
+const createDefaultPatternStages = (): LibraryPatternStageItem[] => ([
+  { stage: '定金', amount: undefined, time: emptyPatternStageTime() },
+  { stage: '尾款', amount: undefined, time: emptyPatternStageTime() },
+])
+
+const normalizePatternStageTime = (raw: unknown): LibraryPatternStageTime => {
+  if (!Array.isArray(raw) || raw.length < 2) return emptyPatternStageTime()
+  return [String(raw[0] ?? '').trim(), String(raw[1] ?? '').trim()]
+}
+
+const normalizePatternStagesFromRecord = (raw: unknown): LibraryPatternStageItem[] => {
+  const stages = createDefaultPatternStages()
+  if (!Array.isArray(raw)) return stages
+  for (const row of stages) {
+    const found = raw.find((item) =>
+      item
+      && typeof item === 'object'
+      && String((item as LibraryPatternStageRecord).stage) === row.stage
+    ) as LibraryPatternStageRecord | undefined
+    if (!found) continue
+    if (found.amount != null && found.amount !== ('' as unknown)) {
+      const num = Number(found.amount)
+      if (Number.isFinite(num) && num >= 0) row.amount = num
+    }
+    row.time = normalizePatternStageTime(found.time)
+  }
+  return stages
+}
+
+const getPatternStage = (item: LibraryPatternPriceItem, stage: LibraryPatternStageKind) => {
+  if (!Array.isArray(item.stages) || item.stages.length === 0) {
+    item.stages = createDefaultPatternStages()
+  }
+  let row = item.stages.find((s) => s.stage === stage)
+  if (!row) {
+    row = { stage, amount: undefined, time: emptyPatternStageTime() }
+    item.stages.push(row)
+  }
+  if (!Array.isArray(row.time) || row.time.length < 2) {
+    row.time = emptyPatternStageTime()
+  }
+  return row
+}
+
+const patternStageHasValue = (stage: LibraryPatternStageItem) => {
+  const hasAmount = stage.amount != null
+  const hasTime = Boolean(stage.time?.[0]?.trim() || stage.time?.[1]?.trim())
+  return hasAmount || hasTime
+}
+
 const extractSkuListFromJsonData = (jsonData: unknown): LibraryPatternPriceRecord[] => {
   const data = parseLibraryJsonData(jsonData)
   const raw = data.sku
@@ -1256,9 +1365,18 @@ const extractSkuListFromJsonData = (jsonData: unknown): LibraryPatternPriceRecor
       if (!pattern) return null
       const cover = record.cover != null ? String(record.cover).trim() : null
       const note = record.note != null ? String(record.note).trim() : null
+      const stages = normalizePatternStagesFromRecord(record.stages)
+        .filter(patternStageHasValue)
+        .map((stage) => {
+          const out: LibraryPatternStageRecord = { stage: stage.stage }
+          if (stage.amount != null) out.amount = stage.amount
+          if (stage.time[0] || stage.time[1]) out.time = [...stage.time] as LibraryPatternStageTime
+          return out
+        })
       return {
         library_pattern: pattern,
         library_price: record.library_price != null ? Number(record.library_price) : null,
+        stages: stages.length ? stages : null,
         note: note || null,
         cover: cover || null
       }
@@ -1272,6 +1390,11 @@ const serializeSkuForCompare = (jsonData: unknown) => {
       .map((item) => ({
         library_pattern: item.library_pattern,
         library_price: item.library_price ?? null,
+        stages: (item.stages ?? []).map((stage) => ({
+          stage: stage.stage,
+          amount: stage.amount ?? null,
+          time: stage.time ? [...stage.time] : ['', ''],
+        })),
         note: item.note ?? null,
         cover: item.cover ?? null
       }))
@@ -1289,16 +1412,15 @@ const parseLibraryPatternList = (
   jsonData?: unknown
 ): LibraryPatternPriceItem[] => {
   const skuList = extractSkuListFromJsonData(jsonData)
+  const toItem = (name: string, record?: LibraryPatternPriceRecord): LibraryPatternPriceItem => ({
+    library_pattern: { wiki_name: name, wiki_id: name },
+    library_price: record?.library_price != null ? Number(record.library_price) : undefined,
+    stages: normalizePatternStagesFromRecord(record?.stages),
+    note: record?.note || undefined,
+    cover: record?.cover || undefined
+  })
   if (!libraryPattern) {
-    return skuList.map((record) => ({
-      library_pattern: {
-        wiki_name: record.library_pattern,
-        wiki_id: record.library_pattern
-      },
-      library_price: record.library_price != null ? Number(record.library_price) : undefined,
-      note: record.note || undefined,
-      cover: record.cover || undefined
-    }))
+    return skuList.map((record) => toItem(record.library_pattern, record))
   }
   const names = libraryPattern.split(',').filter(Boolean).map((name: string) => name.trim())
   // 按名称顺序消费 sku，支持同名版型各自保留价格/封面/备注
@@ -1306,21 +1428,32 @@ const parseLibraryPatternList = (
   return names.map((trimmed) => {
     const skuIndex = remaining.findIndex((record) => record.library_pattern === trimmed)
     const record = skuIndex !== -1 ? remaining.splice(skuIndex, 1)[0] : undefined
-    return {
-      library_pattern: { wiki_name: trimmed, wiki_id: trimmed },
-      library_price: record?.library_price != null ? Number(record.library_price) : undefined,
-      note: record?.note || undefined,
-      cover: record?.cover || undefined
-    }
+    return toItem(trimmed, record)
   })
 }
 
 const buildLibraryPatternJsonData = (list: LibraryPatternPriceItem[]): LibraryPatternPriceRecord[] => {
   return list.map((item) => {
+    const stages = (item.stages?.length ? item.stages : createDefaultPatternStages())
+      .filter(patternStageHasValue)
+      .map((stage) => {
+        const out: LibraryPatternStageRecord = { stage: stage.stage }
+        if (stage.amount != null) out.amount = stage.amount
+        if (stage.time?.[0] || stage.time?.[1]) {
+          out.time = [stage.time[0] || '', stage.time[1] || '']
+        }
+        return out
+      })
+    const hasSplit = stages.some((stage) => stage.amount != null)
     const record: LibraryPatternPriceRecord = {
       library_pattern: item.library_pattern.wiki_name,
-      library_price: item.library_price ?? null
+      library_price: hasSplit
+        ? Math.round(
+          stages.reduce((sum, stage) => sum + (Number(stage.amount) || 0), 0) * 100
+        ) / 100
+        : item.library_price ?? null
     }
+    if (stages.length) record.stages = stages
     const note = item.note?.trim()
     if (note) {
       record.note = note
@@ -1330,13 +1463,6 @@ const buildLibraryPatternJsonData = (list: LibraryPatternPriceItem[]): LibraryPa
     }
     return record
   })
-}
-
-const PATTERN_IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|bmp|avif)$/i
-
-const isPatternImageFile = (file: File) => {
-  if (file.type.startsWith('image/')) return true
-  return PATTERN_IMAGE_EXT_RE.test(file.name)
 }
 
 const normalizeLibraryImagePath = (url?: string | null) => {
@@ -1525,6 +1651,7 @@ const mergePatternCandidates = (items: AnalyzeTagCandidate[]) => {
       library.value.library_pattern_list.push({
         library_pattern: wiki,
         library_price: library.value.library_price,
+        stages: createDefaultPatternStages(),
       })
     }
   }
@@ -1655,38 +1782,41 @@ const getPatternCoverPreview = (item: LibraryPatternPriceItem) => {
   return ''
 }
 
-const setPatternCoverFile = (item: LibraryPatternPriceItem, file: File) => {
-  if (!isPatternImageFile(file)) return
-  if (item.coverDraft?.file && item.coverDraft.url.startsWith('blob:')) {
-    URL.revokeObjectURL(item.coverDraft.url)
+/** 版型行稳定 key：QhxImagePicker 自带选图状态，删除其它行时不能因下标变化而重挂载 */
+const patternItemKeyMap = new WeakMap<object, string>()
+let patternItemKeySeed = 0
+const getPatternItemKey = (item: LibraryPatternPriceItem) => {
+  const raw = toRaw(item)
+  let key = patternItemKeyMap.get(raw)
+  if (!key) {
+    key = `pattern-${++patternItemKeySeed}`
+    patternItemKeyMap.set(raw, key)
   }
-  item.coverDraft = { file, url: URL.createObjectURL(file) }
+  return key
 }
 
-const onPatternCoverFileChange = (item: LibraryPatternPriceItem, event: Event) => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  setPatternCoverFile(item, file)
+/** 版型封面选图器的初始回显（仅挂载时读取） */
+const getPatternCoverInitialPaths = (item: LibraryPatternPriceItem) => {
+  const preview = getPatternCoverPreview(item)
+  return preview ? [preview] : []
 }
 
-const onPatternCoverDragOver = (event: DragEvent) => {
+/**
+ * 版型封面选图结果。统一走 QhxImagePicker：安卓壳内会用原生相册（待上传占位 File），
+ * 并做可读性预检、格式闸门；不要再用裸 <input type=file>，安卓 WebView 下选到的文件常无法读取，提交时上传失败。
+ */
+const onPatternCoverFiles = (item: LibraryPatternPriceItem, files: File[]) => {
   if (isReviewMode.value) return
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-}
-
-const onPatternCoverDrop = (item: LibraryPatternPriceItem, event: DragEvent) => {
-  if (isReviewMode.value) return
-  const file = event.dataTransfer?.files?.[0]
-  if (!file) return
-  setPatternCoverFile(item, file)
+  const file = files[0]
+  if (file) {
+    item.coverDraft = { file, url: '' }
+    return
+  }
+  item.coverDraft = undefined
+  item.cover = undefined
 }
 
 const clearPatternCover = (item: LibraryPatternPriceItem) => {
-  if (item.coverDraft?.file && item.coverDraft.url.startsWith('blob:')) {
-    URL.revokeObjectURL(item.coverDraft.url)
-  }
   item.coverDraft = undefined
   item.cover = undefined
 }
@@ -1695,6 +1825,58 @@ const removePatternFromList = (index: number) => {
   const item = library.value.library_pattern_list[index]
   if (item) clearPatternCover(item)
   library.value.library_pattern_list.splice(index, 1)
+}
+
+const PATTERN_STAGE_KINDS: LibraryPatternStageKind[] = ['定金', '尾款']
+
+/** 是否填了定金/尾款金额（任一有值即锁定价格为二者之和） */
+const isPatternPriceLocked = (item: LibraryPatternPriceItem) =>
+  (item.stages || []).some((stage) => stage.amount != null)
+
+const parsePatternMoney = (raw: string): number | undefined => {
+  const text = raw.trim()
+  if (text === '') return undefined
+  const num = Number(text)
+  return Number.isFinite(num) && num >= 0 ? num : undefined
+}
+
+const syncPatternLockedPrice = (item: LibraryPatternPriceItem) => {
+  if (!isPatternPriceLocked(item)) return
+  const sum = (item.stages || []).reduce((acc, stage) => acc + (stage.amount ?? 0), 0)
+  item.library_price = Math.round(sum * 100) / 100
+}
+
+const onPatternPriceInput = (item: LibraryPatternPriceItem, event: Event) => {
+  if (isReviewMode.value || isPatternPriceLocked(item)) return
+  item.library_price = parsePatternMoney((event.target as HTMLInputElement).value)
+}
+
+const onPatternStageAmountInput = (
+  item: LibraryPatternPriceItem,
+  stage: LibraryPatternStageKind,
+  event: Event
+) => {
+  if (isReviewMode.value) return
+  getPatternStage(item, stage).amount = parsePatternMoney((event.target as HTMLInputElement).value)
+  syncPatternLockedPrice(item)
+}
+
+const setPatternStageTime = (
+  item: LibraryPatternPriceItem,
+  stage: LibraryPatternStageKind,
+  index: 0 | 1,
+  value: string | null
+) => {
+  if (isReviewMode.value) return
+  const row = getPatternStage(item, stage)
+  row.time[index] = value || ''
+}
+
+const formatPatternStagesSummary = (item: LibraryPatternPriceItem) => {
+  const parts = (item.stages || [])
+    .filter((stage) => stage.amount != null)
+    .map((stage) => `${stage.stage} ${stage.amount}`)
+  return parts.join(' + ')
 }
 
 const uploadPatternCoverList = async (list: LibraryPatternPriceItem[]): Promise<LibraryPatternPriceItem[]> => {
@@ -2314,7 +2496,8 @@ const chooseWiki = async (wiki_list: Wiki[]) => {
       // 版型允许重复选择（同名可多次添加，各自维护价格/封面）
       library.value.library_pattern_list.push({
         library_pattern: item,
-        library_price: library.value.library_price
+        library_price: library.value.library_price,
+        stages: createDefaultPatternStages(),
       })
     } else if (wiki_type.value === 'color') {
       const index = library.value.color.findIndex((child: Wiki) => {
@@ -3653,16 +3836,6 @@ const submitReview = async () => {
 
     await submitLibraryReview(params)
     bypassLeaveGuard.value = true
-    const isInUniApp =
-      typeof window !== 'undefined' &&
-      navigator.userAgent.includes('Html5Plus');
-    if (isInUniApp && typeof uni !== 'undefined' && uni.redirectTo) {
-      uni.redirectTo({
-        url: '/pages/library/manage',
-      });
-    } else {
-      window.location.href = `/library/detail/${library_id.value}`
-    }
     toast.add({
       title: t('addLibrary.success'),
       description: reviewForm.value.status === 'approved' ? t('addLibrary.review_approved_msg') : t('addLibrary.review_rejected_msg'),
@@ -3676,8 +3849,22 @@ const submitReview = async () => {
       suggestion: ''
     }
 
-    // 审核完成后可以跳转或刷新
-    window.location.href = `/library/detail/${library_id.value}`
+    // iOS / Android 原生壳：关壳返回审核队列，BackAndReload 让上一层收到 reload 刷新
+    if ((isIosWebview() || isAndroidWebview()) && navigateBackInShell({ reload: true })) {
+      return
+    }
+
+    // Uni / 鸿蒙 / 浏览器：保持原逻辑（对齐 uniapp /pages/library/manage）
+    const isInUniApp =
+      typeof window !== 'undefined' &&
+      navigator.userAgent.includes('Html5Plus')
+    if (isInUniApp && typeof uni !== 'undefined' && uni.redirectTo) {
+      uni.redirectTo({
+        url: '/pages/library/manage',
+      })
+    } else {
+      window.location.href = '/library/manage'
+    }
   } catch (error) {
     console.error('审核提交失败:', error)
     toast.add({

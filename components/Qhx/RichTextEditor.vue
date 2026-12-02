@@ -200,10 +200,14 @@
       </div>
     </QhxModal>
 
-    <!-- 站内链接：类型选择（样式参考场景/手账中的类型弹层） -->
+    <!-- 站内链接 / # 插图鉴：类型选择与实体选择器 -->
     <ClientOnly>
-      <div v-if="toolbarFlags.internalLink">
-        <QhxModal v-model="showInternalLinkTypeModal" :trigger-position="internalLinkTypeModalPosition">
+      <div v-if="toolbarFlags.internalLink || hashLibraryEnabled">
+        <QhxModal
+          v-if="toolbarFlags.internalLink"
+          v-model="showInternalLinkTypeModal"
+          :trigger-position="internalLinkTypeModalPosition"
+        >
           <div
             class="p-4 w-[min(100vw-2rem,280px)] max-h-[min(70dvh,26rem)] overflow-y-auto overscroll-contain bg-white dark:bg-gray-800 rounded-[10px] shadow-lg"
           >
@@ -230,19 +234,55 @@
           </div>
         </QhxModal>
 
-        <CommunityChoose ref="communityChooseRef" @choose="onCommunityInternalLinkChosen" />
+        <CommunityChoose
+          v-if="toolbarFlags.internalLink"
+          ref="communityChooseRef"
+          @choose="onCommunityInternalLinkChosen"
+        />
         <LibraryChoose
+          v-if="toolbarFlags.internalLink || hashLibraryEnabled"
           ref="libraryChooseRef"
           :multiple="false"
+          :z-index="260"
           @choose="onLibraryInternalLinkChosen"
         />
-        <WardrobeChoose ref="wardrobeChooseRef" :multiple="false" @choose="onWardrobeInternalLinkChosen" :user_id="userStore.user?.user_id" />
-        <WikiOptionsChoose ref="wikiOptionsChooseRef" @choose="onWikiInternalLinkChosen" />
-        <ShopChoose ref="shopChooseRef" :multiple="false" @choose="onShopInternalLinkChosen" />
-        <SceneChoose ref="sceneChooseRef" :multiple="false" @choose="onSceneInternalLinkChosen" />
-        <AlbumChoose ref="albumChooseRef" :multiple="false" @choose="onAlbumInternalLinkChosen" />
-        <MiniToolChoose ref="miniToolChooseRef" @choose="onMiniToolInternalLinkChosen" />
+        <WardrobeChoose
+          v-if="toolbarFlags.internalLink"
+          ref="wardrobeChooseRef"
+          :multiple="false"
+          @choose="onWardrobeInternalLinkChosen"
+          :user_id="userStore.user?.user_id"
+        />
+        <WikiOptionsChoose
+          v-if="toolbarFlags.internalLink"
+          ref="wikiOptionsChooseRef"
+          @choose="onWikiInternalLinkChosen"
+        />
+        <ShopChoose
+          v-if="toolbarFlags.internalLink"
+          ref="shopChooseRef"
+          :multiple="false"
+          @choose="onShopInternalLinkChosen"
+        />
+        <SceneChoose
+          v-if="toolbarFlags.internalLink"
+          ref="sceneChooseRef"
+          :multiple="false"
+          @choose="onSceneInternalLinkChosen"
+        />
+        <AlbumChoose
+          v-if="toolbarFlags.internalLink"
+          ref="albumChooseRef"
+          :multiple="false"
+          @choose="onAlbumInternalLinkChosen"
+        />
+        <MiniToolChoose
+          v-if="toolbarFlags.internalLink"
+          ref="miniToolChooseRef"
+          @choose="onMiniToolInternalLinkChosen"
+        />
         <MatchingChoose
+          v-if="toolbarFlags.internalLink"
           ref="matchingChooseRef"
           :filter-list="matchingOwnFilterList"
           @choose="onMatchingInternalLinkChosen"
@@ -268,6 +308,7 @@ import 'tippy.js/dist/tippy.css'
 import { useUserStore } from '@/stores/user'
 import { useConfigStore } from '@/stores/config'
 import { searchUsersForMention } from '@/api/user'
+import { getLibraryMentionList } from '@/api/library'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { uploadImageOSS } from '@/utils/ossUpload'
 import { contentToEditorFormat, type RichNode } from '@/utils/public'
@@ -296,6 +337,21 @@ export type RichTextToolbarItem =
   | 'emoji'
   | 'mention'
 
+/** `#` 触发可插入的实体类型（后续可扩展 wardrobe / shop 等） */
+export type RichTextHashInsertKind = 'library'
+
+const HASH_KIND_META: Record<
+  RichTextHashInsertKind,
+  { title: string; subtitle: string }
+> = {
+  library: {
+    title: '图鉴',
+    subtitle: '搜索或打开选择器插入图鉴链接',
+  },
+}
+
+const HASH_KIND_ID_PREFIX = '__hash_kind__:'
+
 interface Props {
   modelValue?: string
   placeholder?: string
@@ -320,6 +376,11 @@ interface Props {
   /** 远程联想每页条数（亦用于本地列表截断） */
   mentionRemotePageSize?: number
   topicSuggestions?: string[]
+  /**
+   * 输入 `#` 时可插入的站内类型（覆盖本地话题建议）。
+   * 暂仅支持 `library`；无关键字时展示类型行，有关键字时搜对应实体。
+   */
+  hashInsertKinds?: RichTextHashInsertKind[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -337,7 +398,8 @@ const props = withDefaults(defineProps<Props>(), {
   mentionRemoteSearch: true,
   mentionRemotePageSize: 12,
   mentionUsers: () => [],
-  topicSuggestions: () => []
+  topicSuggestions: () => [],
+  hashInsertKinds: () => [],
 })
 
 const toolbarFlags = computed(() => {
@@ -381,7 +443,14 @@ const showToolbar = computed(() => {
 const initToolbarSet = props.toolbar !== undefined ? new Set(props.toolbar) : null
 const extMentionEnabled = initToolbarSet ? initToolbarSet.has('mention') : props.enableMention
 const extEmojiEnabled = initToolbarSet ? initToolbarSet.has('emoji') : props.enableEmoji
-const extTopicEnabled = initToolbarSet ? initToolbarSet.has('topic') : props.enableTopic
+/** `#` 联想：经典话题 或 hashInsertKinds（发帖插图鉴等）；扩展在挂载时注册 */
+const extHashInsertEnabled = (props.hashInsertKinds?.length ?? 0) > 0
+const extTopicEnabled = initToolbarSet
+  ? initToolbarSet.has('topic') || extHashInsertEnabled
+  : props.enableTopic || extHashInsertEnabled
+const hashLibraryEnabled = computed(() =>
+  (props.hashInsertKinds ?? []).includes('library')
+)
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -552,15 +621,26 @@ function asTippyInstance(raw: unknown): null | {
   return raw as never
 }
 
+type MentionListPopupUi = {
+  emptyHint?: string
+  panelAriaLabel?: string
+  variant?: 'user' | 'library'
+}
+
 // Mention / #话题 联想弹出层（Tiptap VueRenderer）
-function createMentionListPopupRenderer() {
+function createMentionListPopupRenderer(ui?: MentionListPopupUi) {
   type MtProps = {
     editor?: unknown
     clientRect?: (() => DOMRect | null) | null
     event?: KeyboardEvent
     items: MentionListItem[]
     command: (item: MentionListItem) => void
+    emptyHint?: string
+    panelAriaLabel?: string
+    variant?: 'user' | 'library'
   }
+
+  const uiPatch = ui ?? {}
 
   return () => {
     let component: InstanceType<typeof VueRenderer> | null = null
@@ -568,8 +648,9 @@ function createMentionListPopupRenderer() {
 
     return {
       onStart: (p: MtProps) => {
+        const propsForList: MtProps = { ...p, ...uiPatch }
         component = new VueRenderer(MentionList, {
-          props: p as never,
+          props: propsForList as never,
           editor: p.editor as never,
         })
 
@@ -593,12 +674,13 @@ function createMentionListPopupRenderer() {
           interactive: true,
           trigger: 'manual',
           placement: 'bottom-start',
-          zIndex: 40,
+          // 评论/发帖弹窗多为 z-200，联想层必须更高否则看不见
+          zIndex: 1100,
           moveTransition: 'transform 0.12s ease',
         })
       },
       onUpdate(p: MtProps) {
-        component?.updateProps?.(p as never)
+        component?.updateProps?.({ ...p, ...uiPatch } as never)
         const popup = asTippyInstance(popupRaw)
         const clientRect = p.clientRect
         if (!popup || !clientRect) return
@@ -711,6 +793,70 @@ function buildTopicSuggestionRows(query: string): MentionListItem[] {
     })
 }
 
+function buildHashKindRows(): MentionListItem[] {
+  const kinds = props.hashInsertKinds ?? []
+  return kinds.map((kind) => {
+    const meta = HASH_KIND_META[kind]
+    return {
+      id: `${HASH_KIND_ID_PREFIX}${kind}`,
+      label: meta.title,
+      subtitle: meta.subtitle,
+    }
+  })
+}
+
+async function buildLibraryHashItems(rawQuery: string): Promise<MentionListItem[]> {
+  const q = rawQuery.trim().replace(/^#+/, '')
+  if (!q) return []
+  const cap = props.mentionRemotePageSize ?? 12
+  try {
+    const data = await getLibraryMentionList({
+      page: 1,
+      pageSize: cap,
+      keyword: q,
+    })
+    const out: MentionListItem[] = []
+    for (const lib of data.rows ?? []) {
+      const idRaw = lib.library_id
+      if (idRaw == null) continue
+      const id = Number(idRaw)
+      if (!Number.isFinite(id)) continue
+      out.push({
+        id: String(id),
+        label: (lib.name ?? '').trim() || `图鉴 #${id}`,
+        thumbnail: lib.cover ?? null,
+      })
+    }
+    return out
+  } catch (e) {
+    if (import.meta.dev) console.warn('[hash-insert] library search failed', e)
+    return []
+  }
+}
+
+async function buildHashInsertSuggestionRows(query: string): Promise<MentionListItem[]> {
+  const q = query.trim().replace(/^#+/, '')
+  const kinds = props.hashInsertKinds ?? []
+  // 类型行始终置顶；有关键字时追加图鉴搜索结果
+  const rows: MentionListItem[] = buildHashKindRows()
+  if (q && kinds.includes('library')) {
+    rows.push(...(await buildLibraryHashItems(q)))
+  }
+  return rows
+}
+
+function parseHashKindId(id: string): RichTextHashInsertKind | null {
+  if (!id.startsWith(HASH_KIND_ID_PREFIX)) return null
+  const kind = id.slice(HASH_KIND_ID_PREFIX.length) as RichTextHashInsertKind
+  return kind in HASH_KIND_META ? kind : null
+}
+
+const HASH_INSERT_MENU_UI: MentionListPopupUi = {
+  emptyHint: '输入关键词搜索图鉴',
+  panelAriaLabel: '选择要插入的类型或图鉴',
+  variant: 'library',
+}
+
 const userMentionSuggestion = () => ({
   /** `null`：不限制前缀，任意字符后可触发 @（默认仅空格/行首） */
   allowedPrefixes: null,
@@ -718,30 +864,72 @@ const userMentionSuggestion = () => ({
   render: createMentionListPopupRenderer(),
 })
 
-const topicSuggestionConfig = () => ({
-  char: '#' as const,
-  items: ({ query }: { query: string }) => buildTopicSuggestionRows(query),
-  render: createMentionListPopupRenderer(),
-  command: ({
-    editor: ed,
-    range,
-    props: item,
-  }: {
-    editor: { chain: () => any }
-    range: unknown
-    props: MentionListItem
-  }) => {
-    const bare = normalizeTopicLabel(String(item.label || item.id || ''))
-    if (!bare) return
-    ed.chain()
-      .focus()
-      .insertContentAt(range, [
-        { type: 'topic', attrs: { id: bare, label: bare } },
-        { type: 'text', text: ' ' },
-      ])
-      .run()
-  },
-})
+const topicSuggestionConfig = () => {
+  const useHashInsert = extHashInsertEnabled
+  return {
+    char: '#' as const,
+    /** `null`：任意字符后可触发 # */
+    allowedPrefixes: null as null,
+    items: async ({ query }: { query: string }) =>
+      useHashInsert
+        ? await buildHashInsertSuggestionRows(query)
+        : buildTopicSuggestionRows(query),
+    render: createMentionListPopupRenderer(useHashInsert ? HASH_INSERT_MENU_UI : undefined),
+    command: ({
+      editor: ed,
+      range,
+      props: item,
+    }: {
+      editor: {
+        chain: () => any
+        view?: { dom?: HTMLElement }
+      }
+      range: { from: number; to: number }
+      props: MentionListItem
+    }) => {
+      if (useHashInsert) {
+        const kind = parseHashKindId(String(item.id ?? ''))
+        if (kind === 'library') {
+          // 删掉 `#`（及已输入关键字），再打开图鉴选择器
+          ed.chain().focus().deleteRange(range).run()
+          nextTick(() => {
+            const anchor = ed.view?.dom
+            const rect = anchor?.getBoundingClientRect()
+            const fakeEvent = {
+              clientX: rect ? rect.left + rect.width / 2 : 0,
+              clientY: rect ? rect.top + rect.height / 2 : 0,
+            } as MouseEvent
+            libraryChooseRef.value?.showModel(fakeEvent)
+          })
+          return
+        }
+        // 选中具体图鉴：用原子站内链替换 `#关键字`（删除整段，HTML 仍是 <a>）
+        const id = String(item.id ?? '').trim()
+        if (!id || !/^\d+$/.test(id)) return
+        const label = String(item.label ?? '').trim() || `图鉴 #${id}`
+        const href = `/library/detail/${id}`
+        ed.chain()
+          .focus()
+          .insertContentAt(range, [
+            { type: 'atomicLink', attrs: { href, label } },
+            { type: 'text', text: ' ' },
+          ])
+          .run()
+        return
+      }
+
+      const bare = normalizeTopicLabel(String(item.label || item.id || ''))
+      if (!bare) return
+      ed.chain()
+        .focus()
+        .insertContentAt(range, [
+          { type: 'topic', attrs: { id: bare, label: bare } },
+          { type: 'text', text: ' ' },
+        ])
+        .run()
+    },
+  }
+}
 
 // Emoji 标签节点：<a href="#emoji/{id}"><img /></a>，宽高 50px
 const EmojiNode = Node.create({
@@ -826,6 +1014,7 @@ const TopicMention = Mention.extend({
 /**
  * 默认 Link 的 inclusive() 等于 autolink，为 true 时链接末尾继续输入会算进 <a>。
  * 固定为 false，与是否开启自动链 URL 无关。
+ * 粘贴/自动识别的 URL 仍走 mark；工具栏 / # 插入的站内链走 AtomicEditorLink（整段删除）。
  */
 const EditorLink = Link.extend({
   inclusive: () => false,
@@ -833,6 +1022,68 @@ const EditorLink = Link.extend({
   openOnClick: false,
   HTMLAttributes: {
     class: 'text-qhx-primary underline rich-inline-link',
+  },
+})
+
+const RICH_INLINE_LINK_CLASS = 'text-qhx-primary underline rich-inline-link'
+
+/**
+ * 站内插入链接：atom 叶子，退格/删除整段去掉；
+ * 序列化为原来的 `<a class="rich-inline-link" href="...">文案</a>`，上传结构不变。
+ */
+const AtomicEditorLink = Node.create({
+  name: 'atomicLink',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  /** 高于 Link mark，优先吃掉带 rich-inline-link 的 <a> */
+  priority: 1000,
+  addAttributes() {
+    return {
+      href: {
+        default: null,
+        parseHTML: (element) => (element as HTMLElement).getAttribute('href'),
+        renderHTML: (attributes) => {
+          if (!attributes.href) return {}
+          return { href: String(attributes.href) }
+        },
+      },
+      label: {
+        default: '',
+        parseHTML: (element) => ((element as HTMLElement).textContent || '').trim(),
+        renderHTML: () => ({}),
+      },
+    }
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'a.rich-inline-link[href]',
+        getAttrs: (dom) => {
+          const el = dom as HTMLElement
+          const href = el.getAttribute('href')
+          if (!href) return false
+          const label = (el.textContent || '').trim() || href
+          return { href, label }
+        },
+      },
+    ]
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const href = String(node.attrs.href ?? '')
+    const label = String(node.attrs.label || href || '')
+    return [
+      'a',
+      mergeAttributes(HTMLAttributes, {
+        href,
+        class: RICH_INLINE_LINK_CLASS,
+      }),
+      label,
+    ]
+  },
+  renderText({ node }) {
+    return String(node.attrs.label || node.attrs.href || '')
   },
 })
 
@@ -844,6 +1095,7 @@ const editor = useEditor({
       link: false,
     }),
     EditorLink,
+    AtomicEditorLink,
     Placeholder.configure({
       placeholder: props.placeholder,
     }),
@@ -1007,15 +1259,10 @@ const insertEditorLink = (href: string, label: string) => {
     ?.chain()
     .focus()
     .insertContent({
-      type: 'text',
-      text,
-      marks: [{ type: 'link', attrs: { href } }],
+      type: 'atomicLink',
+      attrs: { href, label: text },
     })
     .insertContent(' ')
-    .command(({ tr, dispatch }) => {
-      if (dispatch) dispatch(tr.setStoredMarks(null))
-      return true
-    })
     .run()
 }
 
@@ -1133,18 +1380,14 @@ const onWikiInternalLinkChosen = (list: { wiki_id?: number | string; wiki_name?:
   for (const item of items) {
     const href = `/lolitaWiki/detail/${item.wiki_id}`
     const text = (item.wiki_name || `词条${item.wiki_id}`).trim() || href
-    chain = chain.insertContent({
-      type: 'text',
-      text,
-      marks: [{ type: 'link', attrs: { href } }],
-    }).insertContent(' ')
+    chain = chain
+      .insertContent({
+        type: 'atomicLink',
+        attrs: { href, label: text },
+      })
+      .insertContent(' ')
   }
-  chain
-    .command(({ tr, dispatch }) => {
-      if (dispatch) dispatch(tr.setStoredMarks(null))
-      return true
-    })
-    .run()
+  chain.run()
 }
 
 const onMiniToolInternalLinkChosen = (list: MiniTool[]) => {
@@ -1273,6 +1516,13 @@ defineExpose({
   text-decoration-thickness: 1px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+
+/* 原子站内链选中态（退格整段删除） */
+:deep(.ProseMirror a.rich-inline-link.ProseMirror-selectednode) {
+  outline: 2px solid #ff9eb5;
+  outline-offset: 1px;
+  border-radius: 0.25rem;
 }
 
 :deep(img.ProseMirror-selectednode) {

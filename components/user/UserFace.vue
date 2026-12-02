@@ -19,10 +19,10 @@ const { size } = props
       <div class="flex h-[44px] w-[44px] items-center justify-center">
         <div class="relative h-[40px] w-[40px]">
           <img :src="`${BASE_IMG}${user.user_face}`" :alt="user.user_name || 'lo研社'"
-            class="rounded-[50%] w-full h-full object-cover round" loading="lazy" />
+            class="rounded-[50%] w-full h-full object-cover" loading="lazy" />
           <img :src="`${BASE_IMG}${user.avatar.avatar_frame}`" :alt="user.user_name || 'lo研社'"
-            v-if="user.avatar"
-            class="pointer-events-none absolute inset-0 z-[1] h-full w-full origin-center scale-110 rounded object-cover"
+            v-if="user.avatar?.avatar_frame"
+            class="pointer-events-none absolute inset-0 z-[1] h-full w-full origin-center scale-110 object-contain"
             loading="lazy" />
         </div>
       </div>

@@ -39,19 +39,13 @@
             <!-- 多图轮播展示 -->
             <div v-else class="mb-4">
               <div v-if="albumForeignCoverPreview.length > 0" class="mb-4">
+                <!-- 单个 QhxPreviewImage 承载全部封面，保证点击大图时索引正确；实况自动显示 LIVE 角标 -->
                 <div class="grid grid-cols-3 gap-2 mb-4">
-                  <div 
-                    v-for="(img, index) in albumForeignCoverPreview" 
-                    :key="index"
-                    class="relative aspect-square rounded-lg overflow-hidden cursor-pointer group"
-                  >
-                    <QhxPreviewImage 
-                      :list="[{ src: img, alt: `成就图片 ${index + 1}` }]"
-                      :preview="albumForeignCoverPreview"
-                      className="w-full h-full object-cover"
-                    />
-                    <div class="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-all pointer-events-none"></div>
-                  </div>
+                  <QhxPreviewImage
+                    :list="albumForeignCoverList"
+                    :preview="albumForeignCoverPreview"
+                    className="relative aspect-square w-full rounded-lg overflow-hidden cursor-pointer"
+                  />
                 </div>
               </div>
               <h3 class="text-xl font-semibold mb-2 text-center">{{ info.album_title }}</h3>
@@ -80,10 +74,11 @@
               <UFormGroup label="成就封面">
                 <QhxImagePicker 
                   :multiple="true" 
+                  allow-live
                   @update:files="onUpdateCoverFiles" 
                   ref="coverImageRef" 
                 />
-                <p class="text-xs text-gray-500 mt-2">请上传至少一张封面图片</p>
+                <p class="text-xs text-gray-500 mt-2">请上传至少一张封面图片，可选择实况图</p>
               </UFormGroup>
             </div>
             
@@ -507,7 +502,8 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
 import { insertAlbumForeign, getAlbumDetail, updateAlbumForeign } from '@/api/album'
-import { uploadFileToOSS } from '@/utils/ossUpload'
+import { uploadFileToOSS, uploadPairedLiveToOSS } from '@/utils/ossUpload'
+import { normalizeRawImgPath } from '@/utils/communityLiveMedia'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { useToast } from '#imports'
 import { parseRichText } from '@/utils/public'
@@ -598,7 +594,7 @@ const albumDescNodes = computed<RichNode[]>(() => {
   }
 })
 
-// 成就关联封面预览列表（统一转成 string[]）
+// 成就关联封面原始路径列表（统一转成 string[]；实况为 xxx.mp4）
 const albumForeignCoverPreview = computed<string[]>(() => {
   const foreign = (info.value as any)?.album_foreign as
     | {
@@ -618,6 +614,14 @@ const albumForeignCoverPreview = computed<string[]>(() => {
 
   return []
 })
+
+// 封面网格用的 list（与 preview 同序，供 QhxPreviewImage 渲染 LIVE 角标）
+const albumForeignCoverList = computed(() =>
+  albumForeignCoverPreview.value.map((src, index) => ({
+    src,
+    alt: `成就图片 ${index + 1}`,
+  })),
+)
 
 // 格式化日期
 const formatDate = (date: string | Date | undefined): string => {
@@ -793,11 +797,9 @@ const fetchAlbumDetail = async () => {
         if (coverImageRef.value && foreign.cover) {
           const coverStr: string = foreign.cover
           const coverList = coverStr.split(',').filter(Boolean)
+          // seedFromPaths 会识别 .mp4 为实况（海报 + 视频成对回显）
           if (coverList.length > 0) {
-            coverImageRef.value.previewImages = coverList.map((img: string) => ({
-              url: BASE_IMG + img,
-              file: undefined as unknown as File
-            }))
+            coverImageRef.value.seedFromPaths(coverList)
           }
         }
         form.value.note = foreign.note || ''
@@ -830,15 +832,29 @@ const onUpdateCoverFiles = (files: File[]) => {
   // 文件已通过 QhxImagePicker 处理
 }
 
-// 上传图片
-const fetchUpload = async (file: { file?: File; url: string }): Promise<string> => {
+/** 封面选择器中的一项（普通图 / 实况成对） */
+type AlbumCoverUploadItem = {
+  file?: File
+  url?: string
+  videoFile?: File
+  videoUrl?: string
+  kind?: 'image' | 'live'
+}
+
+// 上传图片（实况：视频 + 同名封面成对上传，返回视频相对路径）
+const fetchUpload = async (file: AlbumCoverUploadItem): Promise<string> => {
   try {
     let url: string
-    if (file.file) {
+    if (file.kind === 'live' && file.videoFile && file.file) {
+      url = await uploadPairedLiveToOSS(file.videoFile, file.file)
+    } else if (file.kind === 'live' && file.videoUrl && !file.videoFile) {
+      // 编辑回显的已有实况：直接沿用视频相对路径
+      url = normalizeRawImgPath(file.videoUrl)
+    } else if (file.file) {
       const res = await uploadFileToOSS(file.file)
       url = res.file_url
     } else {
-      url = file.url.replace(BASE_IMG, '')
+      url = (file.url ?? '').replace(BASE_IMG, '')
     }
     return url
   } catch (error) {

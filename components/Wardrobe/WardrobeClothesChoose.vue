@@ -5,16 +5,17 @@
       class="w-[95vw] max-w-3xl max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl"
       :style="modalPanelStyle"
     >
-      <!-- 头部 -->
-      <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-pink-50 to-purple-50 dark:from-gray-800 dark:to-gray-800 flex-shrink-0">
-        <div class="text-lg font-semibold text-gray-800 dark:text-gray-100">
+      <!-- 头部：对齐定尾计划弹窗 -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 flex-shrink-0">
+        <h2 class="text-base font-semibold text-gray-800 dark:text-gray-100">
           {{ multiple ? '选择衣柜服饰（可多选）' : '选择衣柜服饰' }}
-        </div>
+        </h2>
         <button
+          type="button"
+          class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
           @click="closeModel"
-          class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors group"
         >
-          <UIcon name="i-heroicons-x-mark" class="text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200 transition-colors" />
+          <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
         </button>
       </div>
 
@@ -274,7 +275,9 @@ const getClothesList = async () => {
     const res = await getClothesSearch({
       filter_list: filter_list.length ? filter_list : undefined,
       page: page.value,
-      pageSize: pageSize.value
+      pageSize: pageSize.value,
+      // 1 = COALESCE(购入时间,创建时间) DESC → date → id，新加的排前面
+      sort_type: 1,
     })
     total.value = res.count
     if (page.value === 1) {

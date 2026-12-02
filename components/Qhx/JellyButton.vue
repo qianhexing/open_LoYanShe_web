@@ -3,8 +3,7 @@
   <div
     ref="jellyRef"
     class="inline-block"
-    @mousedown="triggerJelly"
-    @touchstart="triggerJelly"
+    @click="triggerJelly"
   >
     <slot />
   </div>
@@ -15,9 +14,9 @@ import { ref } from 'vue'
 
 const jellyRef = ref(null)
 
+/** 在 click 上触发，避免 iOS touchstart + transform 吞掉子元素 click */
 const triggerJelly = () => {
   const el = jellyRef.value
-  console.log('触发了')
   if (!el) return
 
   el.classList.remove('jelly-animation') // 重新触发动画

@@ -1,20 +1,20 @@
 <template>
   <QhxModal v-model="show" :trigger-position="clickPosition" @close="handleClose">
     <div class="w-[95vw] max-w-3xl max-h-[90vh] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50">
-      <!-- 头部 -->
-      <div class="flex justify-between items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-        <h2 class="text-lg font-semibold">
+      <!-- 头部：对齐定尾计划弹窗 -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 flex-shrink-0">
+        <h2 class="text-base font-semibold text-gray-800 dark:text-gray-100">
           {{ type === 0 ? t('wardrobe.add_edit.create') : t('wardrobe.add_edit.edit') }}
         </h2>
         <button
           type="button"
-          class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+          class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
           aria-label="关闭"
           @click="closeModel"
         >
-          <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+          <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
         </button>
-    </div>
+      </div>
       <div class="space-y-6 max-h-[60vh] overflow-y-auto p-6 flex-1">
         <!-- 衣柜名称 -->
         <UFormGroup :label="t('wardrobe.add_edit.name')">

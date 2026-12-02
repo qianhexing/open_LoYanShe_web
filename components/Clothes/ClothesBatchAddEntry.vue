@@ -187,20 +187,20 @@ defineExpose({ showModel })
       <!-- 方式选择 -->
       <template v-if="step === 'menu'">
         <div
-          class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 shrink-0"
+          class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 shrink-0"
         >
-          <div>
-            <h2 class="text-lg font-bold text-gray-900 dark:text-gray-100">{{ t('clothes.batch.title') }}</h2>
-            <p v-if="wardrobe?.wardrobe_name" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold text-gray-800 dark:text-gray-100">{{ t('clothes.batch.title') }}</h2>
+            <p v-if="wardrobe?.wardrobe_name" class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">
               {{ t('clothes.batch.wardrobe', { name: wardrobe.wardrobe_name }) }}
             </p>
           </div>
           <button
             type="button"
-            class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
             @click="closeModel"
           >
-            <UIcon name="i-heroicons-x-mark" class="text-gray-500" />
+            <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
           </button>
         </div>
         <div class="p-6 space-y-3">
@@ -244,29 +244,29 @@ defineExpose({ showModel })
       <!-- 图鉴导入回显 -->
       <template v-else>
         <div
-          class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 shrink-0"
+          class="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-700 shrink-0"
         >
           <div class="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors shrink-0"
+              class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 shrink-0 transition-colors"
               @click="backToMenu"
             >
-              <UIcon name="i-heroicons-arrow-left" class="text-gray-500" />
+              <UIcon name="i-heroicons-arrow-left" class="w-5 h-5" />
             </button>
             <div class="min-w-0">
-              <h2 class="text-lg font-bold text-gray-900 dark:text-gray-100 truncate">{{ t('clothes.batch.import_title') }}</h2>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
+              <h2 class="text-base font-semibold text-gray-800 dark:text-gray-100 truncate">{{ t('clothes.batch.import_title') }}</h2>
+              <p class="text-[11px] text-gray-500 dark:text-gray-400">
                 {{ t('clothes.batch.selected_libraries', { count: importLibraries.length }) }}
               </p>
             </div>
           </div>
           <button
             type="button"
-            class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors shrink-0"
+            class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/80 text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors shrink-0"
             @click="closeModel"
           >
-            <UIcon name="i-heroicons-x-mark" class="text-gray-500" />
+            <UIcon name="i-heroicons-x-mark" class="w-5 h-5" />
           </button>
         </div>
 

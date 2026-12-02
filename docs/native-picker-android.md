@@ -244,7 +244,7 @@ webView.postToH5(payload)
 
 - 多选 Live 时 Base64 膨胀明显；建议限制单次张数、压缩封面、视频转码码率。  
 - 回包后尽快释放原生侧临时文件；H5 也会马上转 `File` 上传。  
-- 单条过大导致 WebView 卡死时，可改为：原生先上传 OSS 再回相对路径——**当前协议未支持**，需另开 type；首版仍按 Base64 对齐 iOS。
+- 单条过大导致 WebView 卡死时：协议 v4 起支持 `remoteUpload: true`，挑选阶段只在本地暂存并回 `pendingId`，H5 提交时经 `uploadNativePick` 上传（见 [native-picker-bridge.md](./native-picker-bridge.md)）；v3 为挑选即上传（已弃用）；v2 及以下仍走 Base64。
 
 ### 5.3 权限
 

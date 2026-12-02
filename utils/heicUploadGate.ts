@@ -25,16 +25,28 @@ const MIME_BY_MAGIC: Record<AllowedUploadImageType, string> = {
   webp: 'image/webp',
 }
 
+/** 转换失败的类型，供上层（选图）映射为具体提示 */
+export type ImageConvertErrorCode =
+  | 'heic_failed'
+  | 'convert_failed'
+  | 'decode_failed'
+  | 'canvas_unsupported'
+
 export class ImageConvertError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options)
+  readonly code: ImageConvertErrorCode
+  constructor(
+    message: string,
+    options?: { cause?: unknown; code?: ImageConvertErrorCode },
+  ) {
+    super(message, { cause: options?.cause })
     this.name = 'ImageConvertError'
+    this.code = options?.code ?? 'convert_failed'
   }
 }
 
 export class HeicConvertError extends ImageConvertError {
   constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options)
+    super(message, { ...options, code: 'heic_failed' })
     this.name = 'HeicConvertError'
   }
 }
@@ -179,7 +191,7 @@ async function rasterToJpegFile(
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new ImageConvertError('当前环境无法转换图片')
+  if (!ctx) throw new ImageConvertError('当前环境无法转换图片', { code: 'canvas_unsupported' })
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, width, height)
   ctx.drawImage(source, 0, 0, width, height)
@@ -197,7 +209,7 @@ async function rasterToJpegFile(
 
 async function convertRasterToJpeg(file: File, quality: number): Promise<File> {
   if (typeof document === 'undefined') {
-    throw new ImageConvertError('请在浏览器中上传图片')
+    throw new ImageConvertError('请在浏览器中上传图片', { code: 'canvas_unsupported' })
   }
   try {
     const bitmap = await createImageBitmap(file)
@@ -218,7 +230,7 @@ async function convertRasterToJpeg(file: File, quality: number): Promise<File> {
       if (e instanceof ImageConvertError) throw e
       throw new ImageConvertError(
         '无法将该图片转为 JPG。直接上传仅支持 jpg/jpeg、png、webp',
-        { cause: bitmapError },
+        { cause: bitmapError, code: 'decode_failed' },
       )
     } finally {
       URL.revokeObjectURL(url)
@@ -238,22 +250,40 @@ export interface EnsureAllowedImageOptions {
  * 类型合法但后缀不符时只改后缀；
  * 其余图片转为 JPEG。非图片原样返回。
  */
-export async function ensureAllowedImageForUpload(
+/** 闸门对文件做了什么：none 原样；renamed 仅修正后缀；heic / converted 发生了格式转换 */
+export type EnsureImageAction = 'none' | 'renamed' | 'heic' | 'converted'
+
+export interface EnsureImageResult {
+  file: File
+  action: EnsureImageAction
+}
+
+/**
+ * 同 {@link ensureAllowedImageForUpload}，额外返回闸门动作，供选图界面给出具体提示。
+ */
+export async function ensureAllowedImageForUploadDetailed(
   file: File,
   opts?: EnsureAllowedImageOptions,
-): Promise<File> {
+): Promise<EnsureImageResult> {
   const quality = opts?.quality ?? 0.92
-  if (!opts?.assumeImage && !isLikelyImageFile(file)) return file
+  if (!opts?.assumeImage && !isLikelyImageFile(file)) return { file, action: 'none' }
 
   if (await needsHeicUploadConvert(file)) {
-    return convertHeicToJpeg(file, quality)
+    return { file: await convertHeicToJpeg(file, quality), action: 'heic' }
   }
 
   const magic = await detectAllowedImageMagic(file)
   const ext = normalizeExt(file.name)
-  if (magic && extMatchesMagic(ext, magic)) return file
-  if (magic) return renameToAllowed(file, magic)
-  return convertRasterToJpeg(file, quality)
+  if (magic && extMatchesMagic(ext, magic)) return { file, action: 'none' }
+  if (magic) return { file: renameToAllowed(file, magic), action: 'renamed' }
+  return { file: await convertRasterToJpeg(file, quality), action: 'converted' }
+}
+
+export async function ensureAllowedImageForUpload(
+  file: File,
+  opts?: EnsureAllowedImageOptions,
+): Promise<File> {
+  return (await ensureAllowedImageForUploadDetailed(file, opts)).file
 }
 
 /**

@@ -1,37 +1,57 @@
 <template>
-  <div class="plan-page relative min-h-screen w-full overflow-x-hidden">
+  <div
+    class="plan-page relative min-h-screen w-full overflow-x-hidden"
+    :class="{ 'plan-page--themed': hasPlanTheme }"
+    :style="pageRootStyle"
+  >
+    <div
+      v-if="pageBackgroundStyle.background"
+      class="pointer-events-none fixed inset-0 z-0"
+      :style="pageBackgroundStyle"
+      aria-hidden="true"
+    />
+    <div class="relative z-[1]">
     <div
       v-if="configStore.statusBarHeight > 0"
       class="shrink-0"
       :style="{ height: `${configStore.statusBarHeight}px` }"
       aria-hidden="true"
     />
-    <div class="container mx-auto p-2 pb-20 max-w-4xl">
-    <!-- 功能栏 -->
+    <div
+      class="container mx-auto p-2 pb-20 max-w-4xl"
+      :style="tabBarInsetPx > 0 ? { paddingBottom: `${tabBarInsetPx + 80}px` } : undefined"
+    >
+    <!-- 功能栏：Tab 根无原生返回，勿 pl-11；z 抬高避免 iOS sticky 点击被挡 -->
     <div
       v-if="pageReady && !authBootstrapping && userStore.user"
-      class="flex justify-between items-center sticky z-10 mb-4"
+      class="plan-toolbar flex justify-between items-center sticky z-30 mb-4"
       :style="{ top: `${10 + (configStore.statusBarHeight || 0)}px` }"
     >
       <div
         class="flex flex-wrap items-center gap-2"
-        :class="needsNativeBackSlot ? 'pl-11' : ''"
+        :class="needsNativeBackSlot && !isPlanTabRoot ? 'pl-11' : ''"
       >
         <QhxJellyButton>
-          <!-- h-[40px]；iOS / Android 左侧留一个返回按钮占位，避免与原生返回重叠 -->
-          <div class=" text-center px-1 cursor-pointer" @click="(e: MouseEvent) => openAddPlan(e)">
-            <div class="m-[5px] text-white rounded-[50%] h-[30px] w-[30px] flex items-center justify-center bg-qhx-primary shadow-[0_4px_10px_rgba(255,158,181,0.35)]">
-              <UIcon name="material-symbols:add-2" class="text-[22px] text-[#ffffff]" />
+          <!-- 用 button 承接点击，避免 iOS 上 touch + 动画导致 click 丢失 -->
+          <button
+            type="button"
+            class="text-center px-1 cursor-pointer appearance-none bg-transparent border-0 p-0"
+            :aria-label="$t('plan.add_edit.title_add')"
+            @click="(e: MouseEvent) => openAddPlan(e)"
+          >
+            <div
+              class="m-[5px] rounded-[50%] h-[30px] w-[30px] flex items-center justify-center bg-qhx-primary text-qhx-inverted shadow-[0_4px_10px_color-mix(in_srgb,var(--primary-color)_35%,transparent)]"
+            >
+              <UIcon name="material-symbols:add-2" class="text-[22px]" />
             </div>
-            <!-- <div class="text-sm text-qhx-text">新建</div> -->
-          </div>
+          </button>
         </QhxJellyButton>
         <!-- 按月/按日/统计切换 -->
-        <div class="flex rounded-lg border border-qhx-primary/20 overflow-hidden bg-[#fffbfc]">
+        <div class="flex rounded-full border border-qhx-primary/20 overflow-hidden bg-[color-mix(in_srgb,var(--card-color,#fff)_92%,var(--primary-color)_8%)]">
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs font-medium transition-colors"
-            :class="viewMode === 'month' ? 'bg-qhx-primary text-white' : 'bg-transparent text-[#9a858a] hover:bg-qhx-primary/10'"
+            :class="viewMode === 'month' ? 'bg-qhx-primary text-qhx-inverted' : 'bg-transparent plan-muted hover:bg-qhx-primary/10'"
             @click="switchViewMode('month')"
           >
             {{ $t('plan.tab_month') }}
@@ -39,7 +59,7 @@
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs font-medium transition-colors"
-            :class="viewMode === 'day' ? 'bg-qhx-primary text-white' : 'bg-transparent text-[#9a858a] hover:bg-qhx-primary/10'"
+            :class="viewMode === 'day' ? 'bg-qhx-primary text-qhx-inverted' : 'bg-transparent plan-muted hover:bg-qhx-primary/10'"
             @click="switchViewMode('day')"
           >
             {{ $t('plan.tab_day') }}
@@ -47,7 +67,7 @@
           <button
             type="button"
             class="px-2.5 py-1.5 text-xs font-medium transition-colors"
-            :class="viewMode === 'all' ? 'bg-qhx-primary text-white' : 'bg-transparent text-[#9a858a] hover:bg-qhx-primary/10'"
+            :class="viewMode === 'all' ? 'bg-qhx-primary text-qhx-inverted' : 'bg-transparent plan-muted hover:bg-qhx-primary/10'"
             @click="switchViewMode('all')"
           >
             {{ $t('plan.tab_stats') }}
@@ -55,12 +75,23 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <UToggle
-          v-model="emailNotice"
-          color="primary"
-          @update:model-value="handleEmailNoticeChange"
-        />
-        <span class="text-xs text-[#9a858a]">{{ $t('plan.email_subscribe') }}</span>
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="notifyMasterOn"
+          :disabled="notifySaving"
+          class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
+          :class="notifyMasterOn ? 'bg-qhx-primary' : 'bg-gray-300 dark:bg-gray-600'"
+          @click="handleNotifyMasterToggle(!notifyMasterOn)"
+        >
+          <span
+            class="inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform"
+            :class="notifyMasterOn ? 'translate-x-[18px]' : 'translate-x-0.5'"
+          />
+        </button>
+        <span class="text-xs plan-muted">
+          {{ supportsAppPush ? $t('plan.push_subscribe') : $t('plan.email_subscribe') }}
+        </span>
       </div>
       <!-- <div class="flex flex-wrap">
         <QhxJellyButton>
@@ -77,7 +108,7 @@
     <!-- 统计卡片区域 -->
     <div ref="statisticsRef" v-if="pageReady && !authBootstrapping && userStore.user && viewMode === 'all'" class="mb-4 space-y-3">
       <h2 class="plan-stats-section-title px-1">{{ $t('plan.overview') }}</h2>
-      <div v-if="isLoading && planList.length === 0" class="text-center py-6 text-[#9a858a] text-xs">{{ $t('common.loading') }}</div>
+      <div v-if="isLoading && planList.length === 0" class="text-center py-6 plan-muted text-xs">{{ $t('common.loading') }}</div>
       <template v-else>
       <div class="grid grid-cols-2 gap-2.5">
         <div class="plan-stats-metric">
@@ -134,29 +165,29 @@
           <div class="flex items-center gap-1">
             <button
               type="button"
-              class="w-7 h-7 flex items-center justify-center rounded-md bg-white/80 border border-qhx-primary/20 hover:bg-qhx-primary/10"
+              class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10"
               @click="yearRangeStart = yearRangeStart - 6; fetchYearsTotal()"
             >
-              <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 text-[#9a858a]" />
+              <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 plan-muted" />
             </button>
-            <span class="text-[11px] font-semibold text-[#4f3f43] min-w-[72px] text-center">{{ yearRangeStart }}-{{ yearRangeStart + 5 }}</span>
+            <span class="text-[11px] font-semibold plan-ink min-w-[72px] text-center">{{ yearRangeStart }}-{{ yearRangeStart + 5 }}</span>
             <button
               type="button"
-              class="w-7 h-7 flex items-center justify-center rounded-md bg-white/80 border border-qhx-primary/20 hover:bg-qhx-primary/10"
+              class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10"
               @click="yearRangeStart = yearRangeStart + 6; fetchYearsTotal()"
             >
-              <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 text-[#9a858a]" />
+              <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 plan-muted" />
             </button>
           </div>
         </div>
-        <div v-if="yearsTotalLoading" class="text-center py-6 text-[#9a858a] text-xs">{{ $t('common.loading') }}</div>
+        <div v-if="yearsTotalLoading" class="text-center py-6 plan-muted text-xs">{{ $t('common.loading') }}</div>
         <div v-else class="grid grid-cols-3 gap-2">
           <div
             v-for="y in yearRangeBlocks"
             :key="y.year"
             class="plan-stats-year-cell"
           >
-            <span class="text-xs text-[#9a858a]">{{ y.year }}</span>
+            <span class="text-xs plan-muted">{{ y.year }}</span>
             <span class="plan-stats-year-have" :class="{ 'has-value': y.have_money > 0 }">{{ $t('plan.paid_short', { amount: formatMoney(y.have_money) }) }}</span>
             <span class="plan-stats-year-unpaid" :class="{ 'has-value': y.unpaid_money > 0 }">{{ $t('plan.unpaid_short', { amount: formatMoney(y.unpaid_money) }) }}</span>
           </div>
@@ -171,22 +202,22 @@
       <div class="flex items-center gap-1.5 mb-1.5 px-1">
         <button
           type="button"
-          class="w-7 h-7 flex items-center justify-center rounded-md bg-[#fffbfc] border border-qhx-primary/20 hover:bg-qhx-primary/10"
+          class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10"
           @click="yearSelect = yearSelect - 1; fetchYearTotal()"
         >
-          <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 text-[#9a858a]" />
+          <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 plan-muted" />
         </button>
-        <span class="text-xs font-semibold text-[#4f3f43] min-w-[52px] text-center">{{ $t('plan.year_suffix', { year: yearSelect }) }}</span>
+        <span class="text-xs font-semibold plan-ink min-w-[52px] text-center">{{ $t('plan.year_suffix', { year: yearSelect }) }}</span>
         <button
           type="button"
-          class="w-7 h-7 flex items-center justify-center rounded-md bg-[#fffbfc] border border-qhx-primary/20 hover:bg-qhx-primary/10"
+          class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10"
           @click="yearSelect = yearSelect + 1; fetchYearTotal()"
         >
-          <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 text-[#9a858a]" />
+          <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 plan-muted" />
         </button>
       </div>
       <!-- 月度汇总：12个月按块分布，无数据补0 -->
-      <div v-if="monthTotalLoading" class="text-center py-6 text-[#9a858a] text-xs">{{ $t('common.loading') }}</div>
+      <div v-if="monthTotalLoading" class="text-center py-6 plan-muted text-xs">{{ $t('common.loading') }}</div>
       <div v-else class="space-y-1">
         <div
           v-for="(row, rowIndex) in monthRowChunks"
@@ -197,11 +228,11 @@
             v-for="m in row"
             :key="m.month"
             type="button"
-            class="px-1.5 py-1.5 flex flex-col items-center gap-0.5 rounded-md border border-qhx-primary/20 bg-[#fffbfc] hover:bg-qhx-primary/5 active:scale-[0.98] transition-all text-center min-w-0"
+            class="px-1.5 py-1.5 flex flex-col items-center gap-0.5 rounded-md border border-qhx-primary/20 plan-surface hover:bg-qhx-primary/5 active:scale-[0.98] transition-all text-center min-w-0"
             :class="{ 'ring-1 ring-qhx-primary border-qhx-primary': expandedMonth === m.month }"
             @click="toggleMonthExpand(m.month)"
           >
-            <span class="text-xs leading-tight text-[#9a858a]">{{ $t('plan.month_suffix', { month: m.month }) }}</span>
+            <span class="text-xs leading-tight plan-muted">{{ $t('plan.month_suffix', { month: m.month }) }}</span>
             <span class="text-[10px] leading-tight tabular-nums truncate w-full" :class="m.have_money > 0 ? 'text-[#6f9474]' : 'text-[#c4b4b7]'">{{ $t('plan.paid_short', { amount: formatMoney(m.have_money) }) }}</span>
             <span class="text-[10px] leading-tight tabular-nums truncate w-full" :class="m.unpaid_money > 0 ? 'text-[#e05353]' : 'text-[#c4b4b7]'">{{ $t('plan.unpaid_short', { amount: formatMoney(m.unpaid_money) }) }}</span>
           </button>
@@ -214,37 +245,37 @@
       <!-- 年月切换 -->
       <div class="flex items-center gap-1.5 mb-1.5 px-1 flex-wrap">
         <div class="flex items-center gap-0.5">
-          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-md bg-[#fffbfc] border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="yearSelect = yearSelect - 1; fetchDayTotal()">
-            <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 text-[#9a858a]" />
+          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="yearSelect = yearSelect - 1; fetchDayTotal()">
+            <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 plan-muted" />
           </button>
-          <span class="text-xs font-semibold text-[#4f3f43] min-w-[44px] text-center">{{ $t('plan.year_suffix', { year: yearSelect }) }}</span>
-          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-md bg-[#fffbfc] border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="yearSelect = yearSelect + 1; fetchDayTotal()">
-            <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 text-[#9a858a]" />
+          <span class="text-xs font-semibold plan-ink min-w-[44px] text-center">{{ $t('plan.year_suffix', { year: yearSelect }) }}</span>
+          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="yearSelect = yearSelect + 1; fetchDayTotal()">
+            <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 plan-muted" />
           </button>
         </div>
         <div class="flex items-center gap-0.5">
-          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-md bg-[#fffbfc] border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="dayMonthSelect = Math.max(1, dayMonthSelect - 1); fetchDayTotal()">
-            <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 text-[#9a858a]" />
+          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="dayMonthSelect = Math.max(1, dayMonthSelect - 1); fetchDayTotal()">
+            <UIcon name="i-heroicons-chevron-left" class="w-3.5 h-3.5 plan-muted" />
           </button>
-          <span class="text-xs font-semibold text-[#4f3f43] min-w-[32px] text-center">{{ $t('plan.month_suffix', { month: dayMonthSelect }) }}</span>
-          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-md bg-[#fffbfc] border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="dayMonthSelect = Math.min(12, dayMonthSelect + 1); fetchDayTotal()">
-            <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 text-[#9a858a]" />
+          <span class="text-xs font-semibold plan-ink min-w-[32px] text-center">{{ $t('plan.month_suffix', { month: dayMonthSelect }) }}</span>
+          <button type="button" class="w-7 h-7 flex items-center justify-center rounded-full plan-surface border border-qhx-primary/20 hover:bg-qhx-primary/10" @click="dayMonthSelect = Math.min(12, dayMonthSelect + 1); fetchDayTotal()">
+            <UIcon name="i-heroicons-chevron-right" class="w-3.5 h-3.5 plan-muted" />
           </button>
         </div>
       </div>
       <!-- 日块：7 列网格 -->
-      <div v-if="dayTotalLoading" class="text-center py-6 text-[#9a858a] text-xs">{{ $t('common.loading') }}</div>
+      <div v-if="dayTotalLoading" class="text-center py-6 plan-muted text-xs">{{ $t('common.loading') }}</div>
       <div v-else>
         <div class="grid grid-cols-7 gap-0.5">
           <button
             v-for="d in allDaysInMonth"
             :key="d.day"
             type="button"
-            class="px-1 py-1.5 flex flex-col items-center gap-0.5 rounded-md border border-qhx-primary/20 bg-[#fffbfc] hover:bg-qhx-primary/5 active:scale-[0.98] transition-all text-center min-w-0"
+            class="px-1 py-1.5 flex flex-col items-center gap-0.5 rounded-md border border-qhx-primary/20 plan-surface hover:bg-qhx-primary/5 active:scale-[0.98] transition-all text-center min-w-0"
             :class="{ 'ring-1 ring-qhx-primary border-qhx-primary': expandedDay === d.day }"
             @click="toggleDayExpand(d.day)"
           >
-            <span class="text-[10px] leading-tight text-[#9a858a]">{{ $t('plan.day_suffix', { day: d.day }) }}</span>
+            <span class="text-[10px] leading-tight plan-muted">{{ $t('plan.day_suffix', { day: d.day }) }}</span>
             <span class="text-[9px] leading-tight tabular-nums truncate w-full" :class="d.have_money > 0 ? 'text-[#6f9474]' : 'text-[#c4b4b7]'">{{ $t('plan.paid_short', { amount: formatMoney(d.have_money) }) }}</span>
             <span class="text-[9px] leading-tight tabular-nums truncate w-full" :class="d.unpaid_money > 0 ? 'text-[#e05353]' : 'text-[#c4b4b7]'">{{ $t('plan.unpaid_short', { amount: formatMoney(d.unpaid_money) }) }}</span>
           </button>
@@ -257,29 +288,29 @@
       v-if="pageReady && !authBootstrapping && userStore.user && viewMode !== 'all'"
       class="mt-4"
       :class="hasCalendarSelection
-        ? 'bg-[#fffbfc] rounded-lg border border-qhx-primary/20'
+        ? 'plan-surface rounded-lg border border-qhx-primary/20'
         : 'space-y-2'"
     >
       <div
         v-if="hasCalendarSelection"
         class="px-3 py-2 border-b border-qhx-primary/20"
       >
-        <div class="text-xs font-medium text-[#4f3f43]">{{ filteredListTitle }}</div>
+        <div class="text-xs font-medium plan-ink">{{ filteredListTitle }}</div>
         <div
           v-if="selectedPeriodMoneySummary"
           class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums"
         >
-          <span :class="selectedPeriodMoneySummary.have_money > 0 ? 'text-[#6f9474]' : 'text-[#9a858a]'">
+          <span :class="selectedPeriodMoneySummary.have_money > 0 ? 'text-[#6f9474]' : 'plan-muted'">
             {{ $t('plan.paid_total', { amount: formatMoney(selectedPeriodMoneySummary.have_money) }) }}
           </span>
-          <span :class="selectedPeriodMoneySummary.unpaid_money > 0 ? 'text-[#e05353]' : 'text-[#9a858a]'">
+          <span :class="selectedPeriodMoneySummary.unpaid_money > 0 ? 'text-[#e05353]' : 'plan-muted'">
             {{ $t('plan.unpaid_total', { amount: formatMoney(selectedPeriodMoneySummary.unpaid_money) }) }}
           </span>
         </div>
       </div>
       <div :class="hasCalendarSelection ? 'px-2 py-2' : ''">
-        <div v-if="isListLoading" class="text-center py-6 text-[#9a858a] text-xs">{{ $t('common.loading') }}</div>
-        <div v-else-if="activeDisplayPlans.length === 0" class="text-center py-12 text-[#9a858a] text-xs">{{ $t('plan.empty_list') }}</div>
+        <div v-if="isListLoading" class="text-center py-6 plan-muted text-xs">{{ $t('common.loading') }}</div>
+        <div v-else-if="activeDisplayPlans.length === 0" class="text-center py-12 plan-muted text-xs">{{ $t('plan.empty_list') }}</div>
         <div v-else class="space-y-2">
           <div v-for="item in activeDisplayPlans" :key="item.list_id" class="px-1">
             <PlanListItem
@@ -288,7 +319,7 @@
               :add-loading="addLoading"
               :has-children="hasChildren(item)"
               :is-expanded="isExpanded(item.list_id)"
-              :wardrobe-clothes="getWardrobeClothes(item)"
+              :wardrobe-clothes-list="getWardrobeClothesList(item)"
               :image-params="imageParams"
               @cover="showCover"
               @edit="editPlan"
@@ -298,30 +329,30 @@
               @click="handlePlanClick"
               @add-money="addHaveMoney(item.list_id, $event)"
               @link-clothes="openClothesChoose(item)"
-              @unlink-clothes="handleUnlinkClothes(item)"
+              @unlink-clothes="handleUnlinkClothes(item, $event)"
               @jump-clothes="jumpToClothes"
             />
           </div>
         </div>
         <div v-if="!hasCalendarSelection && hasMore && !isLoading" class="text-center py-4">
-          <UButton
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            :disabled="isLoadingMore"
             @click="loadMore"
-            color="gray"
-            variant="outline"
-            :loading="isLoadingMore"
           >
-            {{ $t('plan.load_more') }}
-          </UButton>
+            {{ isLoadingMore ? $t('common.loading') : $t('plan.load_more') }}
+          </button>
         </div>
       </div>
     </div>
 
     <!-- 空状态 -->
     <div v-if="!pageReady || authBootstrapping" class="text-center py-12">
-      <div class="text-[#9a858a]">{{ $t('common.loading') }}</div>
+      <div class="plan-muted">{{ $t('common.loading') }}</div>
     </div>
     <div v-else-if="!userStore.user" class="text-center py-12">
-      <div class="text-[#9a858a]">{{ $t('plan.login_required') }}</div>
+      <div class="plan-muted">{{ $t('plan.login_required') }}</div>
     </div>
   </div>
 
@@ -330,46 +361,63 @@
     v-if="planEditorMounted"
     ref="planAddEditRef"
     :plan-list="editPlanData"
+    enable-link-clothes
     @success="handlePlanSuccess"
     @insert="handlePlanSuccess"
     @updated="handlePlanSuccess"
   />
   
   <!-- 删除确认弹窗 -->
-  <UModal v-model="deleteModal" :ui="{ width: 'max-w-md' }">
-    <UCard>
-      <template #header>
-        <h3 class="text-lg font-semibold">{{ $t('plan.confirm_title') }}</h3>
-      </template>
-      <div class="py-4">
-        <p class="text-gray-600 dark:text-gray-400">{{ $t('plan.delete_confirm') }}</p>
+  <QhxModal v-model="deleteModal" :bottom-inset="tabBarInsetPx" :close-on-backdrop="!deleteLoading">
+    <div class="p-6 w-[min(94vw,420px)] bg-white dark:bg-gray-800 rounded-[10px] shadow-lg">
+      <h3 class="text-base font-bold mb-4 text-gray-800 dark:text-gray-100">{{ $t('plan.confirm_title') }}</h3>
+      <p class="text-gray-700 dark:text-gray-300 mb-4">{{ $t('plan.delete_confirm') }}</p>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          :disabled="deleteLoading"
+          @click="deleteModal = false"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+          :disabled="deleteLoading"
+          @click="handleDelete"
+        >
+          {{ deleteLoading ? $t('common.loading') : $t('plan.confirm_delete_btn') }}
+        </button>
       </div>
-      <template #footer>
-        <div class="flex gap-2 justify-end">
-          <UButton color="gray" variant="outline" @click="deleteModal = false">{{ $t('common.cancel') }}</UButton>
-          <UButton color="red" @click="handleDelete" :loading="deleteLoading">{{ $t('plan.confirm_delete_btn') }}</UButton>
-        </div>
-      </template>
-    </UCard>
-  </UModal>
-  
+    </div>
+  </QhxModal>
+
   <!-- 完成确认弹窗 -->
-  <UModal v-model="completeModal" :ui="{ width: 'max-w-md' }">
-    <UCard>
-      <template #header>
-        <h3 class="text-lg font-semibold">{{ $t('plan.confirm_title') }}</h3>
-      </template>
-      <div class="py-4">
-        <p class="text-gray-600 dark:text-gray-400">{{ $t('plan.complete_confirm') }}</p>
+  <QhxModal v-model="completeModal" :bottom-inset="tabBarInsetPx" :close-on-backdrop="!completeLoading">
+    <div class="p-6 w-[min(94vw,420px)] bg-white dark:bg-gray-800 rounded-[10px] shadow-lg">
+      <h3 class="text-base font-bold mb-4 text-gray-800 dark:text-gray-100">{{ $t('plan.confirm_title') }}</h3>
+      <p class="text-gray-700 dark:text-gray-300 mb-4">{{ $t('plan.complete_confirm') }}</p>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          :disabled="completeLoading"
+          @click="completeModal = false"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-qhx-inverted hover:bg-qhx-primaryHover disabled:opacity-50"
+          :disabled="completeLoading"
+          @click="handleComplete"
+        >
+          {{ completeLoading ? $t('common.loading') : $t('plan.confirm_complete_btn') }}
+        </button>
       </div>
-      <template #footer>
-        <div class="flex gap-2 justify-end">
-          <UButton color="gray" variant="outline" @click="completeModal = false">{{ $t('common.cancel') }}</UButton>
-          <UButton color="primary" @click="handleComplete" :loading="completeLoading">{{ $t('plan.confirm_complete_btn') }}</UButton>
-        </div>
-      </template>
-    </UCard>
-  </UModal>
+    </div>
+  </QhxModal>
   
   <!-- 封面预览（支持逗号多图） -->
   <QhxImageLightbox
@@ -386,14 +434,87 @@
     @success="handleEmailBindSuccess"
   />
 
-  <!-- 选择衣柜服饰弹框 -->
-  <WardrobeClothesChoose ref="wardrobeClothesChooseRef" @choose="handleClothesChoose" />
+  <!-- 支持的 iOS：选择推送方式（邮箱 / App） -->
+  <QhxModal v-model="showPushTypeModal" :bottom-inset="tabBarInsetPx" :close-on-backdrop="!pushTypeSaving">
+    <div class="p-6 w-[min(94vw,420px)] bg-white dark:bg-gray-800 rounded-2xl shadow-lg">
+      <h3 class="text-base font-bold mb-1 text-gray-800 dark:text-gray-100">{{ $t('plan.push_type_title') }}</h3>
+      <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">{{ $t('plan.push_type_hint') }}</p>
+      <div class="space-y-2 mb-5">
+        <button
+          type="button"
+          class="w-full flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors"
+          :class="pickEmailPush
+            ? 'border-qhx-primary bg-qhx-primary/5 ring-1 ring-qhx-primary/30'
+            : 'border-gray-200 dark:border-gray-600 hover:border-qhx-primary/40'"
+          :disabled="pushTypeSaving"
+          @click="pickEmailPush = !pickEmailPush"
+        >
+          <span
+            class="flex h-5 w-5 items-center justify-center rounded-full border flex-shrink-0"
+            :class="pickEmailPush ? 'border-qhx-primary bg-qhx-primary text-qhx-inverted' : 'border-gray-300 dark:border-gray-500'"
+          >
+            <UIcon v-if="pickEmailPush" name="i-heroicons-check-20-solid" class="w-3.5 h-3.5" />
+          </span>
+          <span class="min-w-0">
+            <span class="block text-sm font-medium text-gray-800 dark:text-gray-100">{{ $t('plan.push_type_email') }}</span>
+            <span class="block text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{{ $t('plan.push_type_email_desc') }}</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          class="w-full flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors"
+          :class="pickAppPush
+            ? 'border-qhx-primary bg-qhx-primary/5 ring-1 ring-qhx-primary/30'
+            : 'border-gray-200 dark:border-gray-600 hover:border-qhx-primary/40'"
+          :disabled="pushTypeSaving"
+          @click="pickAppPush = !pickAppPush"
+        >
+          <span
+            class="flex h-5 w-5 items-center justify-center rounded-full border flex-shrink-0"
+            :class="pickAppPush ? 'border-qhx-primary bg-qhx-primary text-qhx-inverted' : 'border-gray-300 dark:border-gray-500'"
+          >
+            <UIcon v-if="pickAppPush" name="i-heroicons-check-20-solid" class="w-3.5 h-3.5" />
+          </span>
+          <span class="min-w-0">
+            <span class="block text-sm font-medium text-gray-800 dark:text-gray-100">{{ $t('plan.push_type_app') }}</span>
+            <span class="block text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{{ $t('plan.push_type_app_desc') }}</span>
+          </span>
+        </button>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          :disabled="pushTypeSaving"
+          @click="showPushTypeModal = false"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-qhx-inverted hover:bg-qhx-primaryHover disabled:opacity-50"
+          :disabled="pushTypeSaving"
+          @click="confirmPushType"
+        >
+          {{ pushTypeSaving ? $t('common.loading') : $t('common.confirm') }}
+        </button>
+      </div>
+    </div>
+  </QhxModal>
+
+  <!-- 选择衣柜服饰弹框（支持一次关联多件） -->
+  <WardrobeClothesChoose
+    ref="wardrobeClothesChooseRef"
+    multiple
+    @choose-multiple="handleClothesChooseMultiple"
+  />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onActivated, watch, nextTick, defineAsyncComponent } from 'vue'
-import { getPlanList, getPlanListByMonth, getPlanTotalByYear, getPlanTotalByYears, getPlanTotalByDay, deletePlanList, updatePlanMoney, planComplete, planListRelate, type PlanPeriodMoneyTotal } from '@/api/plan'
+import { ref, computed, onMounted, onActivated, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
+import { getPlanList, getPlanListByMonth, getPlanTotalByYear, getPlanTotalByYears, getPlanTotalByDay, deletePlanList, updatePlanMoney, planComplete, planListRelate, deletePlanForeign, type PlanPeriodMoneyTotal } from '@/api/plan'
 import type { PlanList, PaginationResponse, WardrobeClothes, ParentPlanSummary } from '@/types/api'
 import type PlanAddEditType from '@/components/Plan/PlanAddEdit.vue'
 import { waitForMountedRef } from '@/composables/useWaitMountedRef'
@@ -401,6 +522,7 @@ import { BASE_IMG } from '@/utils/ipConfig'
 import dayjs from 'dayjs'
 import { useUserStore } from '@/stores/user'
 import { useConfigStore } from '@/stores/config'
+import QhxModal from '@/components/Qhx/Modal.vue'
 import QhxImageLightbox from '@/components/Qhx/ImageLightbox.vue'
 import { firstPlanCoverPath, PLAN_COVER_DEFAULT } from '@/utils/planCover'
 import EmailBindModal from '@/components/user/EmailBindModal.vue'
@@ -408,6 +530,19 @@ import EmailBindModal from '@/components/user/EmailBindModal.vue'
 import WardrobeClothesChoose from '@/components/Wardrobe/WardrobeClothesChoose.vue'
 import PlanListItem from '@/components/Plan/PlanListItem.vue'
 import { needsNativeBackSlot as checkNativeBackSlot } from '@/utils/nativeShell'
+import {
+  canUseNativeTailNotify,
+  ensureNativeTailNotifyListeners,
+  subscribeNativeTailNotifyCapability,
+  getNativeTailNotifyCapabilityTick,
+  setTailNotify,
+  type TailNotifyStatus,
+} from '@/utils/nativeTailNotify'
+import {
+  useCommunityDetailTheme,
+  buildElevatedListSurfaceColor,
+} from '@/composables/useCommunityDetailTheme'
+import { resolveUserGlobalCustomStyle } from '@/utils/communityCustomStyle'
 
 definePageMeta({
   ssr: false,
@@ -433,8 +568,75 @@ const userStore = useUserStore()
 const configStore = useConfigStore()
 const toast = useToast()
 const port = computed(() => configStore.getPort())
-/** iOS / Android：新增按钮右移一个返回按钮占位 */
+/** iOS Tab 内嵌：底部留白（query.tabbar → configStore） */
+const tabBarInsetPx = computed(() => {
+  const n = Number(configStore.tabBarHeight || 0)
+  return Number.isFinite(n) && n > 0 ? n : 0
+})
+/** iOS / Android Outlink 二级页：新增按钮右移给原生返回留位 */
 const needsNativeBackSlot = computed(() => checkNativeBackSlot())
+/** Tab 内嵌（带 tabbar 高度）：无原生返回浮钮，勿再 pl-11 */
+const isPlanTabRoot = computed(() => tabBarInsetPx.value > 0)
+
+/** 用户全局自定义主题（message_config.custom_style），对齐手账列表 / 搭配页 */
+const globalCustomStyle = computed(() =>
+  resolveUserGlobalCustomStyle(userStore.user?.message_config ?? null),
+)
+const themeEntity = computed(() =>
+  globalCustomStyle.value ? { custom_style: globalCustomStyle.value } : null,
+)
+const {
+  customStyle,
+  pageBackgroundStyle: pageBackgroundStyleRaw,
+  pageContentStyle,
+} = useCommunityDetailTheme(themeEntity)
+const hasPlanTheme = computed(() => Boolean(customStyle.value))
+/** 仅有字色/按钮色时不盖底，避免冲掉默认页底；有 backColor / 背景图才铺层 */
+const pageBackgroundStyle = computed(() => {
+  const t = customStyle.value
+  if (!t?.backColor && !t?.backgroundPath) return {}
+  return pageBackgroundStyleRaw.value
+})
+const pageRootStyle = computed(() => {
+  const style: Record<string, string> = {
+    ...(pageContentStyle.value as Record<string, string>),
+  }
+  const t = customStyle.value
+  if (t?.btnColor) {
+    style['--primary-color'] = t.btnColor
+    style['--primaryHover-color'] = t.btnColor
+    style['--primaryActive-color'] = t.btnColor
+    style['--border-color'] = t.btnColor
+  }
+  if (t?.btnFontColor) {
+    style['--inverted-color'] = t.btnFontColor
+    style['--textInverted-color'] = t.btnFontColor
+  }
+  if (t?.fontColor) {
+    style['--plan-ink'] = t.fontColor
+    style['--text-color'] = t.fontColor
+  }
+  // 列表 item：对齐 iOS 主页 listSurfaceColor（backColor 上叠白抬升，与页底区分）
+  const isDark = import.meta.client
+    && typeof document !== 'undefined'
+    && document.documentElement.classList.contains('dark')
+  const listSurface = buildElevatedListSurfaceColor(t, { boost: 0.1, dark: isDark })
+  const barSurface = buildElevatedListSurfaceColor(t, { boost: 0.16, dark: isDark })
+  if (listSurface) {
+    style['--card-color'] = listSurface
+    style['--plan-surface'] = listSurface
+    style['--plan-item-bg'] = listSurface
+    style['--surface-color'] = listSurface
+  } else if (t?.btnColor) {
+    const tint = `color-mix(in srgb, ${t.btnColor} 14%, #ffffff)`
+    style['--plan-surface'] = tint
+    style['--plan-item-bg'] = tint
+  }
+  if (barSurface) {
+    style['--plan-bar-bg'] = barSurface
+  }
+  return style
+})
 
 // biome-ignore lint/suspicious/noExplicitAny: uni-webview-js 类型声明缺失
 let uni: any
@@ -673,96 +875,242 @@ const linkClothesLoading = ref(false)
 const coverPreview = ref<string[]>([])
 const coverLightboxVisible = ref(false)
 
-// 订阅邮件通知
-const getEmailNoticeInitialValue = () => {
-  if (userStore.user?.message_config && typeof userStore.user.message_config === 'object') {
-    return (userStore.user.message_config as Record<string, boolean>).email_notice === true
+// 订阅通知：邮件 email_notice；支持的 iOS 另有 App 推送 push_notice
+const readMessageConfigBool = (key: string) => {
+  const mc = userStore.user?.message_config
+  if (mc && typeof mc === 'object') {
+    return (mc as Record<string, boolean>)[key] === true
   }
   return false
 }
-const emailNotice = ref(getEmailNoticeInitialValue())
+const emailNotice = ref(readMessageConfigBool('email_notice'))
+const pushNotice = ref(readMessageConfigBool('push_notice'))
 const showEmailModal = ref(false)
+const showPushTypeModal = ref(false)
+const pickEmailPush = ref(true)
+const pickAppPush = ref(true)
+const pushTypeSaving = ref(false)
+const notifySaving = ref(false)
+const capabilityTick = ref(0)
+/** 邮箱绑定成功后要应用的推送偏好（支持 iOS 多选时） */
+const pendingPushPrefs = ref<{ email: boolean; app: boolean } | null>(null)
 
-// 处理订阅邮件通知状态变化
-const handleEmailNoticeChange = async (value: boolean) => {
+const supportsAppPush = computed(() => {
+  void capabilityTick.value
+  return canUseNativeTailNotify()
+})
+const notifyMasterOn = computed(() =>
+  supportsAppPush.value
+    ? emailNotice.value || pushNotice.value
+    : emailNotice.value,
+)
+
+const mergeMessageConfig = (patch: Record<string, unknown>) => ({
+  ...((userStore.user?.message_config as Record<string, unknown>) || {}),
+  ...patch,
+})
+
+const syncNoticeFromUser = () => {
+  emailNotice.value = readMessageConfigBool('email_notice')
+  pushNotice.value = readMessageConfigBool('push_notice')
+}
+
+const setEmailNotice = async (value: boolean) => {
+  await userStore.updateUserInfo({
+    message_config: mergeMessageConfig({ email_notice: value }),
+  })
+  emailNotice.value = value
+}
+
+const patchLocalPushNotice = (enabled: boolean) => {
+  const currentUser = userStore.user
+  if (currentUser && typeof currentUser === 'object') {
+    const mc = {
+      ...((currentUser.message_config as Record<string, unknown>) || {}),
+      push_notice: enabled,
+    }
+    ;(currentUser as { message_config?: Record<string, unknown> }).message_config = mc
+  }
+  pushNotice.value = enabled
+}
+
+const applyAppPush = async (enabled: boolean): Promise<TailNotifyStatus | null> => {
+  if (!supportsAppPush.value) return null
+  const result = await setTailNotify(enabled, { openSettingsIfDenied: enabled })
+  const next = typeof result.enabled === 'boolean' ? result.enabled : enabled
+  // 原生侧已落库并 refreshProfile；H5 userStore 需本地对齐，避免被旧 config 盖回
+  patchLocalPushNotice(next)
+  return result
+}
+
+const handleEmailOnlyToggle = async (value: boolean) => {
   if (value) {
     const currentUser = userStore.user
     if (!currentUser?.email) {
-      emailNotice.value = false
       showEmailModal.value = true
       return
     }
     try {
-      await userStore.updateUserInfo({
-        message_config: {
-          ...(currentUser.message_config as Record<string, unknown> || {}),
-          email_notice: value
-        }
-      })
-      emailNotice.value = value
+      notifySaving.value = true
+      await setEmailNotice(true)
       toast.add({
         title: t('plan.subscribe_on'),
         icon: 'i-heroicons-check-circle',
-        color: 'green'
+        color: 'green',
       })
     } catch (error) {
       console.error('保存订阅状态失败:', error)
-      emailNotice.value = false
+      syncNoticeFromUser()
       toast.add({
         title: t('plan.subscribe_save_failed'),
         description: error instanceof Error ? error.message : t('plan.unknown_error'),
         icon: 'i-heroicons-x-circle',
-        color: 'red'
+        color: 'red',
       })
+    } finally {
+      notifySaving.value = false
     }
-  } else {
-    try {
-      const currentUser = userStore.user
-      await userStore.updateUserInfo({
-        message_config: {
-          ...(currentUser?.message_config as Record<string, unknown> || {}),
-          email_notice: false
-        }
-      })
-      emailNotice.value = value
+    return
+  }
+  try {
+    notifySaving.value = true
+    await setEmailNotice(false)
+    toast.add({
+      title: t('plan.subscribe_off'),
+      icon: 'i-heroicons-information-circle',
+      color: 'gray',
+    })
+  } catch (error) {
+    console.error('保存订阅状态失败:', error)
+    syncNoticeFromUser()
+    toast.add({
+      title: t('plan.subscribe_save_failed'),
+      description: error instanceof Error ? error.message : t('plan.unknown_error'),
+      icon: 'i-heroicons-x-circle',
+      color: 'red',
+    })
+  } finally {
+    notifySaving.value = false
+  }
+}
+
+/** 总开关：支持的 iOS 开→选方式；关→邮件+App 都关。其它端仍只走邮件 */
+const handleNotifyMasterToggle = async (wantOn: boolean) => {
+  if (notifySaving.value || pushTypeSaving.value) return
+  if (!supportsAppPush.value) {
+    await handleEmailOnlyToggle(wantOn)
+    return
+  }
+  if (wantOn) {
+    const noneOn = !emailNotice.value && !pushNotice.value
+    pickEmailPush.value = noneOn ? true : emailNotice.value
+    pickAppPush.value = noneOn ? true : pushNotice.value
+    showPushTypeModal.value = true
+    return
+  }
+  try {
+    notifySaving.value = true
+    if (emailNotice.value) await setEmailNotice(false)
+    if (pushNotice.value) await applyAppPush(false)
+    toast.add({
+      title: t('plan.push_subscribe_off'),
+      icon: 'i-heroicons-information-circle',
+      color: 'gray',
+    })
+  } catch (error) {
+    console.error('关闭推送失败:', error)
+    syncNoticeFromUser()
+    toast.add({
+      title: t('plan.subscribe_save_failed'),
+      description: error instanceof Error ? error.message : t('plan.unknown_error'),
+      icon: 'i-heroicons-x-circle',
+      color: 'red',
+    })
+  } finally {
+    notifySaving.value = false
+  }
+}
+
+const applyPushPrefs = async (prefs: { email: boolean; app: boolean }) => {
+  if (prefs.email !== emailNotice.value) {
+    await setEmailNotice(prefs.email)
+  }
+  if (prefs.app !== pushNotice.value) {
+    const result = await applyAppPush(prefs.app)
+    if (result?.code === 'system_denied') {
       toast.add({
-        title: t('plan.subscribe_off'),
-        icon: 'i-heroicons-information-circle',
-        color: 'gray'
+        title: t('plan.push_app_denied'),
+        description: t('plan.push_app_denied_hint'),
+        icon: 'i-heroicons-exclamation-triangle',
+        color: 'orange',
       })
-    } catch (error) {
-      console.error('保存订阅状态失败:', error)
-      emailNotice.value = !value
-      toast.add({
-        title: t('plan.subscribe_save_failed'),
-        description: error instanceof Error ? error.message : t('plan.unknown_error'),
-        icon: 'i-heroicons-x-circle',
-        color: 'red'
-      })
+      return
     }
+  }
+  toast.add({
+    title: prefs.email || prefs.app ? t('plan.push_subscribe_on') : t('plan.push_subscribe_off'),
+    icon: 'i-heroicons-check-circle',
+    color: 'green',
+  })
+}
+
+const confirmPushType = async () => {
+  if (!pickEmailPush.value && !pickAppPush.value) {
+    toast.add({
+      title: t('plan.push_type_required'),
+      icon: 'i-heroicons-exclamation-circle',
+      color: 'red',
+    })
+    return
+  }
+  const prefs = { email: pickEmailPush.value, app: pickAppPush.value }
+  if (prefs.email && !userStore.user?.email) {
+    pendingPushPrefs.value = prefs
+    showPushTypeModal.value = false
+    showEmailModal.value = true
+    return
+  }
+  try {
+    pushTypeSaving.value = true
+    await applyPushPrefs(prefs)
+    showPushTypeModal.value = false
+  } catch (error) {
+    console.error('保存推送偏好失败:', error)
+    syncNoticeFromUser()
+    toast.add({
+      title: t('plan.subscribe_save_failed'),
+      description: error instanceof Error ? error.message : t('plan.unknown_error'),
+      icon: 'i-heroicons-x-circle',
+      color: 'red',
+    })
+  } finally {
+    pushTypeSaving.value = false
   }
 }
 
 // 邮箱绑定成功回调
 const handleEmailBindSuccess = async () => {
   try {
+    const pending = pendingPushPrefs.value
+    pendingPushPrefs.value = null
+    if (pending) {
+      notifySaving.value = true
+      await applyPushPrefs({ ...pending, email: true })
+      return
+    }
     const currentUser = userStore.user
     if (currentUser?.email && !emailNotice.value) {
-      await userStore.updateUserInfo({
-        message_config: {
-          ...(currentUser.message_config as Record<string, unknown> || {}),
-          email_notice: true
-        }
-      })
-      emailNotice.value = true
+      await setEmailNotice(true)
       toast.add({
         title: t('plan.subscribe_on'),
         icon: 'i-heroicons-check-circle',
-        color: 'green'
+        color: 'green',
       })
     }
   } catch (error) {
     console.error('保存订阅状态失败:', error)
+  } finally {
+    notifySaving.value = false
   }
 }
 
@@ -1671,8 +2019,8 @@ const showCover = (urls: string[] | string | undefined) => {
 }
 
 // 跳转到衣物详情（Uni outerLink2 / 鸿蒙 Outlink / 浏览器新开）
-const jumpToClothes = (clothes: WardrobeClothes | WardrobeClothes[] | undefined) => {
-  const clothesItem = Array.isArray(clothes) ? clothes[0] : clothes
+const jumpToClothes = (clothes: WardrobeClothes | undefined) => {
+  const clothesItem = clothes
   if (!clothesItem?.clothes_id) return
 
   const path = `/clothes/detail/${clothesItem.clothes_id}`
@@ -1712,48 +2060,94 @@ const openClothesChoose = (item: PlanList) => {
   wardrobeClothesChooseRef.value?.showModel()
 }
 
-// 选择服饰后关联
-const handleClothesChoose = async (clothes: WardrobeClothes) => {
+/** 多选关联服饰到当前计划（跳过已关联） */
+const handleClothesChooseMultiple = async (clothesList: WardrobeClothes[]) => {
   const plan = planForClothes.value
-  if (!plan?.list_id || !clothes?.clothes_id || linkClothesLoading.value) return
+  if (!plan?.list_id || !clothesList.length || linkClothesLoading.value) return
+
+  const existingIds = new Set(
+    getWardrobeClothesList(plan)
+      .map((c) => c.clothes_id)
+      .filter((id): id is number => !!id)
+  )
+  const toLink = clothesList.filter(
+    (c) => c.clothes_id && !existingIds.has(c.clothes_id)
+  )
+  if (!toLink.length) {
+    toast.add({
+      title: t('plan.link_already'),
+      icon: 'i-heroicons-information-circle',
+      color: 'orange'
+    })
+    return
+  }
+
   linkClothesLoading.value = true
+  let ok = 0
+  let fail = 0
   try {
-    await planListRelate({ list_id: plan.list_id, clothes_id: clothes.clothes_id })
-    toast.add({
-      title: t('plan.link_success'),
-      icon: 'i-heroicons-check-circle',
-      color: 'green'
-    })
+    for (const clothes of toLink) {
+      try {
+        await planListRelate({ list_id: plan.list_id!, clothes_id: clothes.clothes_id! })
+        ok += 1
+      } catch (error) {
+        console.error('关联失败:', error)
+        fail += 1
+      }
+    }
+    if (ok > 0 && fail === 0) {
+      toast.add({
+        title: t('plan.link_success'),
+        icon: 'i-heroicons-check-circle',
+        color: 'green'
+      })
+    } else if (ok > 0 && fail > 0) {
+      toast.add({
+        title: t('plan.link_partial', { ok, fail }),
+        icon: 'i-heroicons-exclamation-triangle',
+        color: 'orange'
+      })
+    } else {
+      toast.add({
+        title: t('plan.link_failed'),
+        icon: 'i-heroicons-exclamation-circle',
+        color: 'red'
+      })
+    }
     planForClothes.value = null
-    await refreshAfterMutation()
-  } catch (error) {
-    console.error('关联失败:', error)
-    toast.add({
-      title: t('plan.link_failed'),
-      icon: 'i-heroicons-exclamation-circle',
-      color: 'red'
-    })
+    if (ok > 0) await refreshAfterMutation()
   } finally {
     linkClothesLoading.value = false
   }
 }
 
-// 取消关联服饰
-const handleUnlinkClothes = async (item: PlanList) => {
-  if (!item.list_id || linkClothesLoading.value) return
+/** plan_foreign.pk_type：服饰 */
+const PK_TYPE_CLOTHES = 1
+
+// 取消关联单件服饰（多关联时按件解除）
+const handleUnlinkClothes = async (item: PlanList, clothes: WardrobeClothes) => {
+  if (!item.list_id || !clothes?.clothes_id || linkClothesLoading.value) return
   linkClothesLoading.value = true
   try {
-    const updated = await planListRelate({ list_id: item.list_id, clothes_id: null })
+    await deletePlanForeign({
+      list_id: item.list_id,
+      pk_type: PK_TYPE_CLOTHES,
+      pk_id: clothes.clothes_id,
+    })
     toast.add({
       title: t('plan.unlink_success'),
       icon: 'i-heroicons-check-circle',
       color: 'green'
     })
-    applyPlanPatch(item.list_id, (plan) => ({
-      ...mergePlanUpdate(plan, updated),
-      wardrobe_clothes: undefined,
-      clothes_id: undefined
-    }))
+    applyPlanPatch(item.list_id, (plan) => {
+      const nextList = getWardrobeClothesList(plan).filter((c) => c.clothes_id !== clothes.clothes_id)
+      return {
+        ...plan,
+        wardrobe_clothes_list: nextList,
+        wardrobe_clothes: nextList[0],
+        clothes_id: nextList[0]?.clothes_id,
+      }
+    })
   } catch (error) {
     console.error('取消关联失败:', error)
     toast.add({
@@ -1766,17 +2160,31 @@ const handleUnlinkClothes = async (item: PlanList) => {
   }
 }
 
-// 获取关联衣物（处理类型）
-const getWardrobeClothes = (item: PlanList & { wardrobe_clothes?: WardrobeClothes | WardrobeClothes[] }): WardrobeClothes | undefined => {
-  if (item.wardrobe_clothes) {
-    const clothes = Array.isArray(item.wardrobe_clothes) ? item.wardrobe_clothes[0] : item.wardrobe_clothes
-    if (clothes?.clothes_id) return clothes
+/** 获取计划全部关联服饰 */
+const getWardrobeClothesList = (
+  item: PlanList & { wardrobe_clothes?: WardrobeClothes | WardrobeClothes[]; wardrobe_clothes_list?: WardrobeClothes[] }
+): WardrobeClothes[] => {
+  if (Array.isArray(item.wardrobe_clothes_list) && item.wardrobe_clothes_list.length) {
+    return item.wardrobe_clothes_list.filter((c) => !!c?.clothes_id)
   }
-  return undefined
+  if (item.wardrobe_clothes) {
+    const clothes = Array.isArray(item.wardrobe_clothes) ? item.wardrobe_clothes : [item.wardrobe_clothes]
+    return clothes.filter((c) => !!c?.clothes_id)
+  }
+  return []
+}
+
+// 获取关联衣物（兼容旧逻辑：取首件）
+const getWardrobeClothes = (
+  item: PlanList & { wardrobe_clothes?: WardrobeClothes | WardrobeClothes[]; wardrobe_clothes_list?: WardrobeClothes[] }
+): WardrobeClothes | undefined => {
+  return getWardrobeClothesList(item)[0]
 }
 
 // 计划封面图：优先 plan_cover 第一张，其次关联衣物图，最后默认图
-const getPlanCoverSrc = (item: PlanList & { wardrobe_clothes?: WardrobeClothes | WardrobeClothes[] }) => {
+const getPlanCoverSrc = (
+  item: PlanList & { wardrobe_clothes?: WardrobeClothes | WardrobeClothes[]; wardrobe_clothes_list?: WardrobeClothes[] }
+) => {
   const first = firstPlanCoverPath(item.plan_cover)
   if (first) return `${BASE_IMG}${first}${getImageParams()}`
   const clothes = getWardrobeClothes(item)
@@ -1913,17 +2321,13 @@ const handlePlanSuccess = (plan?: PlanList) => {
   }, 0)
 }
 
-// 监听 user.message_config 变化，同步订阅邮件通知状态
+// 监听 user.message_config 变化，同步邮件 / App 推送状态
 watch(
   () => userStore.user?.message_config,
-  (messageConfig) => {
-    if (messageConfig && typeof messageConfig === 'object') {
-      emailNotice.value = (messageConfig as Record<string, boolean>).email_notice === true
-    } else {
-      emailNotice.value = false
-    }
+  () => {
+    syncNoticeFromUser()
   },
-  { immediate: true, deep: true }
+  { immediate: true, deep: true },
 )
 
 // 与收藏夹一致：跟 user_id 拉数；不在 setup 同步阶段打接口，避免刷新卡住进度条
@@ -1947,8 +2351,15 @@ const tryInitPageData = (force = false) => {
   void initPageData()
 }
 
+let unsubTailNotifyCapability: (() => void) | null = null
+
 onMounted(() => {
   hasMounted = true
+  ensureNativeTailNotifyListeners()
+  capabilityTick.value = getNativeTailNotifyCapabilityTick()
+  unsubTailNotifyCapability = subscribeNativeTailNotifyCapability(() => {
+    capabilityTick.value = getNativeTailNotifyCapabilityTick()
+  })
   void (async () => {
     // @ts-ignore - uni-webview-js 类型声明缺失
     uni = await import('@dcloudio/uni-webview-js').catch((err: unknown) => {
@@ -1970,6 +2381,11 @@ onMounted(() => {
     await nextTick()
     tryInitPageData(true)
   })()
+})
+
+onUnmounted(() => {
+  unsubTailNotifyCapability?.()
+  unsubTailNotifyCapability = null
 })
 
 onActivated(() => {
@@ -2006,25 +2422,55 @@ useHead({
 
 <style scoped>
 .plan-page {
-  color: #4f3f43;
-  background:
-    radial-gradient(ellipse 80% 50% at 10% -10%, color-mix(in srgb, var(--primary-color) 28%, transparent), transparent 55%),
-    radial-gradient(ellipse 70% 40% at 100% 0%, color-mix(in srgb, var(--primary-color) 18%, transparent), transparent 50%),
-    linear-gradient(180deg, #fff9fb 0%, #fff5f8 45%, #fff2f6 100%);
+  color: var(--plan-ink, #4f3f43);
+  background: color-mix(in srgb, var(--primary-color) 8%, #fff9fb);
+}
+
+.plan-page--themed {
+  background: transparent;
+}
+
+.plan-ink {
+  color: var(--plan-ink, #4f3f43);
+}
+
+.plan-muted {
+  color: color-mix(in srgb, var(--plan-ink, #4f3f43) 58%, transparent);
+}
+
+.plan-surface {
+  background: var(
+    --plan-item-bg,
+    color-mix(in srgb, var(--plan-surface, #fffbfc) 92%, var(--primary-color) 8%)
+  );
+}
+
+.plan-toolbar {
+  /* 对齐 iOS barSurface：比 item 再抬一点，半透明可读 */
+  background: var(
+    --plan-bar-bg,
+    color-mix(in srgb, var(--plan-item-bg, #fff9fb) 82%, transparent)
+  );
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .plan-stats-section-title {
   font-family: 'Cormorant Garamond', 'Songti SC', Georgia, serif;
   font-size: 1.55rem;
   font-weight: 600;
-  color: #4f3f43;
+  color: var(--plan-ink, #4f3f43);
   letter-spacing: 0.02em;
 }
 
 .plan-stats-metric,
 .plan-stats-pulse,
 .plan-stats-years {
-  background: linear-gradient(165deg, #fffbfc 0%, #fff7f9 100%);
+  /* 与列表 item 同套抬升底，和大背景区分 */
+  background: var(
+    --plan-item-bg,
+    color-mix(in srgb, var(--plan-surface, #fffbfc) 88%, var(--primary-color) 12%)
+  );
   border: 1px solid color-mix(in srgb, var(--primary-color) 22%, transparent);
   border-radius: 1.35rem;
   box-shadow: 0 8px 22px color-mix(in srgb, var(--primary-color) 10%, transparent);
@@ -2053,12 +2499,12 @@ useHead({
   font-family: 'Cormorant Garamond', 'Songti SC', Georgia, serif;
   font-size: 1.2rem;
   font-weight: 600;
-  color: #4f3f43;
+  color: var(--plan-ink, #4f3f43);
 }
 
 .plan-stats-metric-sub {
   font-size: 11px;
-  color: #9a858a;
+  color: color-mix(in srgb, var(--plan-ink, #4f3f43) 58%, transparent);
   margin-top: 0.15rem;
 }
 
@@ -2084,7 +2530,7 @@ useHead({
 
 .plan-stats-pulse-label {
   font-size: 12px;
-  color: #9a858a;
+  color: color-mix(in srgb, var(--plan-ink, #4f3f43) 58%, transparent);
 }
 
 .plan-stats-pulse-track {
@@ -2105,7 +2551,7 @@ useHead({
   font-family: 'Cormorant Garamond', Georgia, serif;
   font-size: 13px;
   text-align: right;
-  color: #4f3f43;
+  color: var(--plan-ink, #4f3f43);
 }
 
 .plan-stats-pulse-foot {
@@ -2117,7 +2563,7 @@ useHead({
   justify-content: center;
   gap: 0.65rem;
   font-size: 11px;
-  color: #9a858a;
+  color: color-mix(in srgb, var(--plan-ink, #4f3f43) 58%, transparent);
 }
 
 .plan-stats-pulse-cross {
@@ -2140,7 +2586,7 @@ useHead({
   min-width: 0;
   border-radius: 0.95rem;
   border: 1px solid color-mix(in srgb, var(--primary-color) 18%, transparent);
-  background: rgba(255, 255, 255, 0.72);
+  background: color-mix(in srgb, var(--plan-surface, #ffffff) 72%, transparent);
 }
 
 .plan-stats-year-have,

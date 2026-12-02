@@ -22,6 +22,34 @@
       </div>
     </template>
 
+    <template v-else-if="userInfo && isSpaceContentUnavailable">
+      <div class="relative z-10 pb-32">
+        <div class="max-w-4xl mx-auto px-2 md:px-8 pt-2">
+          <div
+            v-if="configStore.statusBarHeight > 0"
+            :style="{ height: `${configStore.statusBarHeight}px` }"
+          />
+          <div
+            class="rounded-3xl border border-white/60 bg-white/70 px-4 py-6 shadow-xl backdrop-blur-xl dark:border-gray-700/70 dark:bg-gray-800/70"
+          >
+            <div class="mb-2 flex items-center gap-3 px-2">
+              <UserFace :user="userInfo" size="mini" class="scale-125" />
+              <div class="min-w-0 text-left">
+                <div class="truncate text-base font-semibold text-gray-800 dark:text-gray-100">
+                  {{ userInfo.user_name || t('user.userSpace.no_nickname') }}
+                </div>
+              </div>
+            </div>
+            <PrivacyUnavailablePanel
+              :can-restore="canRestoreSpaceView"
+              :restoring="spaceRestoreLoading"
+              @restore="restoreSpacePrivacyView"
+            />
+          </div>
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="userInfo">
       <div class="relative z-10 pb-32">
         <div class="max-w-4xl mx-auto px-2 md:px-8 pt-2 flex flex-col gap-3">
@@ -78,7 +106,12 @@
             <div class="relative px-4 md:px-7 pb-5">
               <!-- 头像（叠在 banner 上） -->
               <div class="flex items-end justify-between gap-3 -mt-10 md:-mt-12 mb-3">
-                <div class="hero-avatar relative z-10 flex-shrink-0">
+                <button
+                  type="button"
+                  class="hero-avatar relative z-10 flex-shrink-0 cursor-zoom-in"
+                  :aria-label="$t('user.userSpace.preview_avatar')"
+                  @click="openAvatarPreview"
+                >
                   <div class="hero-avatar__shell relative flex items-center justify-center">
                     <UserFace :user="userInfo" size="mini" class="scale-[2] md:scale-[2.4]" />
                   </div>
@@ -88,7 +121,7 @@
                   >
                     Lv.{{ userInfo.level }}
                   </span>
-                </div>
+                </button>
 
                 <!-- 操作区 -->
                 <div
@@ -666,7 +699,7 @@
           @click="onUserSpaceMoreItemClick(item, $event)"
         >
           <div
-            class="w-8 h-8 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform bg-gradient-to-br"
+            class="w-8 h-8 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform"
             :class="item.iconBgClass"
           >
             <UIcon :name="item.icon" class="text-base text-white" />
@@ -679,10 +712,50 @@
       </div>
     </QhxModal>
 
+    <QhxModal
+      v-model="spaceRestrictModalOpen"
+      :trigger-position="userSpaceMoreMenuPosition"
+      :close-on-backdrop="false"
+    >
+      <div class="p-6 w-[400px] max-md:w-[90vw] bg-white dark:bg-gray-800 rounded-xl shadow-lg">
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+          {{ t('privacy.restrict_confirm_title') }}
+        </h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ t('privacy.restrict_confirm') }}
+        </p>
+        <div class="flex gap-3 justify-end">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            :disabled="spaceRestrictLoading"
+            @click="spaceRestrictModalOpen = false"
+          >
+            {{ t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-red-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+            :disabled="spaceRestrictLoading"
+            @click="handleSpaceRestrict"
+          >
+            {{ spaceRestrictLoading ? t('common.loading') : t('privacy.restrict_view') }}
+          </button>
+        </div>
+      </div>
+    </QhxModal>
+
     <SceneChoose ref="sceneChooseRef" @choose="onNestSceneChosen" />
 
     <!-- 衣柜地址二维码（pk_type=1 无限制网页 → /wardrobe/detail/{userId}） -->
     <QrcodeList ref="qrcodeListRef" />
+
+    <QhxImageLightbox
+      :visible="avatarPreviewVisible"
+      :imgs="avatarPreviewImgs"
+      :index="0"
+      @hide="avatarPreviewVisible = false"
+    />
   </div>
 </template>
 
@@ -707,6 +780,7 @@ import { parseRichText } from '@/utils/public'
 import { formatFormerNamesLabel } from '@/utils/userName'
 import SafeRichText from '@/components/SafeRichText.vue'
 import QhxModal from '@/components/Qhx/Modal.vue'
+import QhxImageLightbox from '@/components/Qhx/ImageLightbox.vue'
 import type QrcodeListType from '@/components/qrcode/QrcodeList.vue'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { useUserStore } from '@/stores/user'
@@ -720,8 +794,18 @@ import {
   openLibraryWebPath,
   openWardrobeDetail,
 } from '@/composables/useLibraryDetailNavigation'
+import { insertBlack, isBlack, BlackPkType } from '@/api/black_list'
+import { ReportPkType } from '@/api/report'
+import { showToast } from '@/utils/qhxToast'
+import {
+  nativeMarkPendingRefresh,
+  nativeReloadHome,
+} from '@/utils/nativeShell'
 
 const QrcodeList = defineAsyncComponent(() => import('@/components/qrcode/QrcodeList.vue'))
+const PrivacyUnavailablePanel = defineAsyncComponent(
+  () => import('@/components/privacy/PrivacyUnavailablePanel.vue'),
+)
 
 /** 收藏/关注用户：与后端 collect 表 pk_type 约定为 0 */
 const PK_TYPE_USER_COLLECT = 0
@@ -893,7 +977,19 @@ const openUserSpaceMoreMenu = (e: MouseEvent) => {
   showUserSpaceMoreMenu.value = true
 }
 
-/** 个人空间右上角「更多」动态菜单：本人操作时含编辑/配置徽章；管理员在满足条件时含升级正式居民（含代他人升级） */
+const isSpaceContentUnavailable = computed(() =>
+  Boolean(userInfo.value?.content_unavailable),
+)
+const canRestoreSpaceView = computed(
+  () =>
+    isSpaceContentUnavailable.value &&
+    (userInfo.value?.is_black === true || userInfo.value?.is_black === 1),
+)
+const spaceRestrictModalOpen = ref(false)
+const spaceRestrictLoading = ref(false)
+const spaceRestoreLoading = ref(false)
+
+/** 个人空间右上角「更多」：本人编辑等；他人含限制查看；管理员可升级正式居民 */
 const userSpaceMoreMenuItems = computed((): UserSpaceMoreMenuItem[] => {
   if (!userInfo.value) return []
   const uid = spaceUserId.value
@@ -908,7 +1004,7 @@ const userSpaceMoreMenuItems = computed((): UserSpaceMoreMenuItem[] => {
         label: t('user.userSpace.menu_config_badge'),
         desc: t('user.userSpace.menu_config_badge_desc'),
         icon: 'i-heroicons-cog-6-tooth',
-        iconBgClass: 'from-purple-500 to-pink-500',
+        iconBgClass: 'bg-violet-500',
         run: (e) => openDecoConfig(e),
       })
     }
@@ -917,7 +1013,7 @@ const userSpaceMoreMenuItems = computed((): UserSpaceMoreMenuItem[] => {
       label: t('user.userSpace.menu_edit'),
       desc: t('user.userSpace.menu_edit_desc'),
       icon: 'i-heroicons-pencil-square',
-      iconBgClass: 'from-amber-500 to-orange-500',
+      iconBgClass: 'bg-amber-500',
       run: () => handleEdit(),
     })
     items.push({
@@ -925,8 +1021,19 @@ const userSpaceMoreMenuItems = computed((): UserSpaceMoreMenuItem[] => {
       label: t('user.userSpace.menu_set_nest'),
       desc: spaceSenceId.value ? t('user.userSpace.menu_set_nest_desc_change') : t('user.userSpace.menu_set_nest_desc_pick'),
       icon: 'i-heroicons-home-modern',
-      iconBgClass: 'from-rose-500 to-pink-500',
+      iconBgClass: 'bg-rose-500',
       run: (e) => openNestSceneChoose(e),
+    })
+  } else if (userStore.token && !isSpaceContentUnavailable.value) {
+    items.push({
+      key: 'restrict',
+      label: t('privacy.restrict_view'),
+      desc: t('privacy.restrict_view_desc'),
+      icon: 'i-heroicons-eye-slash',
+      iconBgClass: 'bg-red-500',
+      run: () => {
+        spaceRestrictModalOpen.value = true
+      },
     })
   }
 
@@ -939,13 +1046,61 @@ const userSpaceMoreMenuItems = computed((): UserSpaceMoreMenuItem[] => {
       label: t('user.userSpace.menu_upgrade_formal'),
       desc: t('user.userSpace.menu_upgrade_formal_desc'),
       icon: 'i-heroicons-arrow-trending-up',
-      iconBgClass: 'from-blue-500 to-cyan-500',
+      iconBgClass: 'bg-sky-500',
       run: () => void handleUpgradeFormalResident(),
     })
   }
 
   return items
 })
+
+async function handleSpaceRestrict() {
+  const uid = spaceUserId.value
+  if (!uid || !userStore.token) {
+    showToast({ title: t('common.please_login'), color: 'red' })
+    void navigateTo('/login')
+    return
+  }
+  if (spaceRestrictLoading.value) return
+  spaceRestrictLoading.value = true
+  try {
+    const already = await isBlack({ balck_user: uid, pk_type: BlackPkType.User })
+    if (!already) {
+      await insertBlack({
+        balck_user: uid,
+        pk_type: BlackPkType.User,
+        from_pk_type: ReportPkType.Community,
+        from_pk_id: uid,
+      })
+    }
+    showToast({ title: t('privacy.restrict_success'), color: 'green' })
+    spaceRestrictModalOpen.value = false
+    nativeMarkPendingRefresh({ pages: ['home'], reset: false })
+    nativeReloadHome({ reset: false })
+    await loadUserInfo()
+  } catch (err) {
+    console.error('限制查看失败:', err)
+    showToast({ title: t('report.block_failed'), color: 'red' })
+  } finally {
+    spaceRestrictLoading.value = false
+  }
+}
+
+async function restoreSpacePrivacyView() {
+  const uid = spaceUserId.value
+  if (!uid || spaceRestoreLoading.value) return
+  spaceRestoreLoading.value = true
+  try {
+    await insertBlack({ balck_user: uid, pk_type: BlackPkType.User })
+    showToast({ title: t('privacy.restore_success'), color: 'green' })
+    await loadUserInfo()
+  } catch (err) {
+    console.error('恢复查看失败:', err)
+    showToast({ title: t('report.block_failed'), color: 'red' })
+  } finally {
+    spaceRestoreLoading.value = false
+  }
+}
 
 const onUserSpaceMoreItemClick = (item: UserSpaceMoreMenuItem, e: MouseEvent) => {
   showUserSpaceMoreMenu.value = false
@@ -986,6 +1141,22 @@ const handleUpgradeFormalResident = async () => {
 const formatImg = (url: string) => {
   if (!url) return ''
   return `${BASE_IMG}${url.replace(BASE_IMG, '')}`
+}
+
+const avatarPreviewVisible = ref(false)
+const avatarPreviewSrc = computed(() => {
+  const face = userInfo.value?.user_face?.trim()
+  if (!face) return ''
+  return formatImg(face)
+})
+const avatarPreviewImgs = computed(() =>
+  avatarPreviewSrc.value
+    ? [{ src: avatarPreviewSrc.value, alt: userInfo.value?.user_name || t('user.userSpace.preview_avatar') }]
+    : [],
+)
+const openAvatarPreview = () => {
+  if (!avatarPreviewSrc.value) return
+  avatarPreviewVisible.value = true
 }
 
 // 主风格标签展示：支持 { label, value } 或 string
@@ -1341,7 +1512,7 @@ const loadMorePosts = async () => {
 
 // 用户信息加载完成后加载帖子和徽章（衣柜由 QhxWaterList 按需加载）
 watch(userInfo, (info) => {
-  if (info?.user_id) {
+  if (info?.user_id && !info.content_unavailable) {
     loadPosts()
     fetchUserBadges()
     fetchWardrobeCount()
@@ -1885,8 +2056,8 @@ useHead({
   position: absolute;
   inset: 0;
   border-radius: 9999px;
+  /* 仅投影，去掉白边描边，避免压在头像框边缘 */
   box-shadow:
-    0 0 0 4px rgba(255, 255, 255, 1),
     0 10px 15px -3px rgba(0, 0, 0, 0.1),
     0 4px 6px -4px rgba(0, 0, 0, 0.1);
   pointer-events: none;
@@ -1895,7 +2066,6 @@ useHead({
 
 .dark .hero-avatar__shell::after {
   box-shadow:
-    0 0 0 4px rgb(31 41 55),
     0 10px 15px -3px rgba(0, 0, 0, 0.35),
     0 4px 6px -4px rgba(0, 0, 0, 0.25);
 }
@@ -2066,8 +2236,7 @@ useHead({
   inset: 0.35rem;
   border-radius: 999px;
   box-shadow:
-    0 0 0 3px rgba(255, 255, 255, 0.95),
-    0 0 0 5px rgba(236, 72, 153, 0.28),
+    0 0 0 2px rgba(236, 72, 153, 0.28),
     0 8px 20px rgba(236, 72, 153, 0.18);
   pointer-events: none;
   z-index: 1;
@@ -2075,8 +2244,7 @@ useHead({
 
 .dark .career-stats-intro__avatar-inner::after {
   box-shadow:
-    0 0 0 3px rgba(31, 41, 55, 0.95),
-    0 0 0 5px rgba(244, 114, 182, 0.22),
+    0 0 0 2px rgba(244, 114, 182, 0.22),
     0 8px 22px rgba(0, 0, 0, 0.32);
 }
 

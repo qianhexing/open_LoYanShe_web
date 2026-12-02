@@ -42,6 +42,8 @@ const isLoading = ref(true)
 const isServer = useState('isServer', () => false)
 const isCheck = ref(true)
 const parent_id = ref(true)
+/** 权限来自 localStorage，SSR 读不到；挂载后再渲染权限相关 UI，避免水合不一致 */
+const isClientMounted = ref(false)
 
 // 精确搜索模式
 const showFilterList = ref(false)
@@ -1101,6 +1103,7 @@ const handleClothesAddSuccess = (data?: { library_id?: number }) => {
 }
 
 onMounted(async () => {
+  isClientMounted.value = true
   if (window.innerWidth < 768) {
     column.value = 2
   }
@@ -1508,9 +1511,19 @@ onMounted(async () => {
       </div>
     </div>
     <!-- 提示信息 + 总数（左右布局） -->
-    <div class="flex items-center justify-between text-sm text-gray-500 dark:text-gray-400 px-4 pb-2">
+    <div class="flex items-center justify-between gap-3 text-sm text-gray-500 dark:text-gray-400 px-4 pb-2">
       <span v-if="!showFilterList">{{ t('library.hide_sub_library_tip') }}</span>
-      <span v-if="layoutReady" class="whitespace-nowrap ml-auto">{{ t('library.total', { count: totalCount }) }}</span>
+      <div class="ml-auto flex items-center gap-2 whitespace-nowrap">
+        <button
+          v-if="isClientMounted && user.hasPermi('library:detail:update')"
+          type="button"
+          class="inline-flex items-center justify-center rounded-full border border-qhx-primary/40 bg-white px-3 py-1 text-xs font-medium text-qhx-primary hover:bg-qhx-primary/5 dark:bg-gray-800"
+          @click="router.push('/library/manage')"
+        >
+          审核
+        </button>
+        <span v-if="layoutReady">{{ t('library.total', { count: totalCount }) }}</span>
+      </div>
     </div>
     <!-- 空状态 -->
     <QhxWaterList ref="waterList" v-if="layoutReady" :fetch-data="async (page, pageSize) => {

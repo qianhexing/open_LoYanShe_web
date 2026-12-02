@@ -4,7 +4,11 @@
  * - 鸿蒙：MessagePort → { type: 'jump'|'back'|'BackAndReload'|'reloadHome'|... }
  * - iOS / Android：webkit.messageHandlers.LoYanSheBridge（不依赖 MessagePort）
  *
- * reloadHome：通知原生主页按「发帖重置 / 删帖保页」重拉 feed（与 BackAndReload 不同，后者只刷外链 H5）
+ * 刷新选型（对齐 iOS docs/pending-refresh-bridge.md）：
+ * - markPendingRefresh：列表/Tab 根被盖住，关壳后可见时再刷（发帖/删帖/删服饰）
+ * - BackAndReload：关壳 + 上一层同 URL 立刻 `{type:reload}`
+ * - reloadHome：立刻刷原生首页 feed（可与 mark home 并行）
+ * - navigateOutlink：原生改当前壳 URL；可选 load 完后再 `{type:reload}`（H5→Native 预留，Android 同协议）
  */
 import { useConfigStore } from '@/stores/config'
 
@@ -284,6 +288,87 @@ export function nativeReloadHome(params: NativeReloadHomeParams): boolean {
   return postNativeBridge({ type: 'reloadHome', params: payload })
 }
 
+/** 待刷新页面标识（iOS 已接线 home/wardrobe；library/blacklist 预留；Android 同协议） */
+export type PendingRefreshPage =
+  | 'home'
+  | 'wardrobe'
+  | 'library'
+  | 'blacklist'
+  | (string & {})
+
+export type NativeMarkPendingRefreshParams = {
+  pages: PendingRefreshPage[]
+  /** 仅影响 home：true 从第 1 页重拉；false 保页。默认 true */
+  reset?: boolean
+}
+
+/**
+ * H5→Native：写入待刷新页，等列表/Tab 重新可见时再刷。
+ * 发帖 / 删帖 / 删服饰：API 成功后、关壳前调用。
+ * iOS 已实现；Android 按同 type 预留。
+ */
+export function nativeMarkPendingRefresh(
+  params: NativeMarkPendingRefreshParams,
+): boolean {
+  const pages = (params.pages || [])
+    .map((p) => String(p || '').trim())
+    .filter(Boolean)
+  const payload: Record<string, unknown> = { pages }
+  if (params.reset != null) {
+    payload.reset = Boolean(params.reset)
+  }
+  return postNativeBridge({ type: 'markPendingRefresh', params: payload })
+}
+
+export type NativeNavigateOutlinkParams = {
+  /** 省略则不换址，仅按 notifyReload 决定是否下行 reload */
+  url?: string
+  /** 默认 true：整页 load 新地址 */
+  fullLoad?: boolean
+  /** load 完成后（或同 URL）下行 `{type:reload}` */
+  notifyReload?: boolean
+}
+
+/**
+ * H5→Native：请求当前 Outlink 改链 / 通知刷新。
+ * iOS 原生侧主入口是 Swift `navigateOutlink`；此 type 供 Android 与后续 H5 主动改链预留。
+ * 未实现的壳会忽略（未知 type），勿依赖其同步完成。
+ */
+export function nativeNavigateOutlink(
+  params: NativeNavigateOutlinkParams = {},
+): boolean {
+  const payload: Record<string, unknown> = {
+    fullLoad: params.fullLoad !== false,
+    notifyReload: Boolean(params.notifyReload),
+  }
+  if (params.url != null && String(params.url).trim() !== '') {
+    payload.url = toAbsoluteSiteUrl(params.url)
+  }
+  return postNativeBridge({ type: 'navigateOutlink', params: payload })
+}
+
+/**
+ * 订阅原生下行 `{type:reload}`（loyanshe-native + 可选 port.onmessage）。
+ * 返回取消订阅函数。
+ */
+export function subscribeNativeReload(onReload: () => void): () => void {
+  if (!import.meta.client || typeof window === 'undefined') {
+    return () => {}
+  }
+  const handler = (ev: Event) => {
+    try {
+      const detail = (ev as CustomEvent).detail
+      const text = typeof detail === 'string' ? detail : JSON.stringify(detail)
+      const message = JSON.parse(text) as NativeBridgeMessage
+      if (message?.type === 'reload') onReload()
+    } catch {
+      /* ignore */
+    }
+  }
+  window.addEventListener('loyanshe-native', handler)
+  return () => window.removeEventListener('loyanshe-native', handler)
+}
+
 /** 通知原生打开登录页（鸿蒙 / iOS） */
 export function nativeLogin(returnUrl?: string): boolean {
   return postNativeBridge({
@@ -415,16 +500,6 @@ export function installWkStyleNativeBridge(
   else markAndroidShell()
 
   const win = window as LoNativeWindow
-  win.__loOnNativeMessage = (payload: string) => {
-    try {
-      window.dispatchEvent(
-        new CustomEvent('loyanshe-native', { detail: payload }),
-      )
-    } catch {
-      /* ignore */
-    }
-    options.onInbound?.(payload)
-  }
 
   const shim = {
     postMessage(data: unknown) {
@@ -442,6 +517,32 @@ export function installWkStyleNativeBridge(
     close() {},
     onmessage: null as ((ev: MessageEvent) => void) | null,
   }
+
+  win.__loOnNativeMessage = (payload: string) => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('loyanshe-native', { detail: payload }),
+      )
+    } catch {
+      /* ignore */
+    }
+    // 兼容业务页只挂了 port.onmessage（如衣柜详情）：把下行转给 shim / 当前 port
+    try {
+      const port = getPort() as unknown as {
+        onmessage?: ((ev: MessageEvent) => void) | null
+      } | null
+      const target = port?.onmessage ? port : shim
+      if (typeof target.onmessage === 'function') {
+        target.onmessage({ data: payload } as MessageEvent)
+      }
+    } catch {
+      /* ignore */
+    }
+    options.onInbound?.(payload)
+  }
+
+  win.__loSendToH5 = win.__loOnNativeMessage
+
   // 不覆盖已有鸿蒙真 port；iOS / Android 写入 shim 供旧调用点使用
   if (!getPort() || isIosWebview() || isAndroidWebview()) {
     useConfigStore().setPort(shim as unknown as MessagePort)

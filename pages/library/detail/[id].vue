@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 import { waitForMountedRef } from '@/composables/useWaitMountedRef'
-import type { Library, LibrarySimilarItem, PaginationResponse, Shop, LibraryVideo, LibraryPipe, Community, User, Compilations, SenceForeign, Scene, Comment, WardrobeClothes } from '@/types/api';
+import { showToast } from '@/utils/qhxToast'
+import type { Library, LibrarySimilarItem, PaginationResponse, Shop, LibraryVideo, LibraryPipe, Community, User, Compilations, SenceForeign, Scene, Comment, WardrobeClothes, PlanForeign, PlanList } from '@/types/api';
 import { getMatchingListListVisitor, type MatchingListItem } from '@/api/matching_list'
 import type MatchingAddEditType from '@/components/matching/MatchingAddEdit.vue'
 import { getLibraryDetail, getLibraryList, getLibraryVideo, getLibraryPipeListAll, getLibrarySimilar, updateStateMultiple, updatePatternElementsMultiple, updateSaleTimeMultiple } from '@/api/library'
 import QhxTag from '~/components/Qhx/Tag.vue';
 import type LibraryTypeColorChooseType from '@/components/library/LibraryTypeColorChoose.vue'
 import type ClothesAddType from '@/components/Clothes/ClothesAdd.vue'
+import type PlanAddEditType from '@/components/Plan/PlanAddEdit.vue'
 import { librarySeedFromTypeColorChoose, type LibraryTypeColorChooseResult } from '@/utils/libraryClothesSeed'
 import { getWardrobeListOptions } from '@/api/wardrobe'
 import { useToast } from '#imports'
@@ -34,7 +36,14 @@ import type { CommunityPostForeignContext } from '@/utils/communityPost'
 import { isHtml5PlusWebview, openLibraryWebPath, openLibraryDetailTab, libraryDetailPageHref, openMatchingDetailTab, openHumanPlatform } from '@/composables/useLibraryDetailNavigation'
 import { BASE_IMG } from '@/utils/ipConfig'
 import { deleteSenceForeign, getSenceForeignList, getSceneId, insertScene, insertSenceForeign } from '@/api/scene'
+import {
+  deletePlanForeign,
+  getPlanForeignList,
+  insertPlanForeign,
+} from '@/api/plan'
+import { firstPlanCoverPath, isPlanDeadlinePassed, PLAN_COVER_DEFAULT } from '@/utils/planCover'
 import type SceneChooseType from '@/components/scene/SceneChoose.vue'
+import type PlanChooseType from '@/components/Plan/PlanChoose.vue'
 import type { SceneJSON } from '@/utils/threeCore'
 import { getCommentList } from '@/api/comment'
 import {
@@ -59,6 +68,8 @@ const loadLibraryTypeColorChoose = () =>
 const loadCompilationsChoose = () => import('@/components/compilations/CompilationsChoose.vue')
 const loadLibraryChoose = () => import('@/components/library/LibraryChoose.vue')
 const loadSceneChoose = () => import('@/components/scene/SceneChoose.vue')
+const loadPlanChoose = () => import('@/components/Plan/PlanChoose.vue')
+const loadPlanAddEdit = () => import('@/components/Plan/PlanAddEdit.vue')
 
 const CommentSection = defineAsyncComponent(loadCommentSection)
 const CommunityCommentModal = defineAsyncComponent(loadCommunityCommentModal)
@@ -81,6 +92,11 @@ const CompilationsChoose = defineAsyncComponent(loadCompilationsChoose)
 const LibraryChoose = defineAsyncComponent(loadLibraryChoose)
 const LibraryTypeColorChoose = defineAsyncComponent(loadLibraryTypeColorChoose)
 const SceneChoose = defineAsyncComponent(loadSceneChoose)
+const PlanChoose = defineAsyncComponent(loadPlanChoose)
+const PlanAddEdit = defineAsyncComponent(loadPlanAddEdit)
+
+/** 临时：图鉴详情隐藏场景，改为展示定尾计划 */
+const SHOW_LIBRARY_SCENE = false
 
 /** 重型弹窗：首次打开再挂载，避免 WebView 冷启动即拉 three / tiptap / vuedraggable */
 const spzModelViewerMounted = ref(false)
@@ -90,10 +106,16 @@ const clothesEditorMounted = ref(false)
 const libraryTypeColorChooseMounted = ref(false)
 const libraryCommunityChooseMounted = ref(false)
 const librarySceneChooseMounted = ref(false)
+const libraryPlanChooseMounted = ref(false)
+const libraryPlanImportMounted = ref(false)
 const libraryReturnPostModalMounted = ref(false)
 const compilationsChooseMounted = ref(false)
 const libraryChooseForBatchMounted = ref(false)
 const batchPatternWikiMounted = ref(false)
+
+definePageMeta({
+  ssr: false,
+})
 
 const customInput = defineAsyncComponent(() => import('~/components/Clothes/customInput.vue'))
 const user = useUserStore()
@@ -108,6 +130,9 @@ const LIBRARY_RETURN_GRAPH_PK_TYPE = 7 as const
 /** 图鉴关联场景 sence_foreign pk_type（与 good/collect、event_redblack 一致） */
 const LIBRARY_SENCE_FOREIGN_PK_TYPE = 2 as const
 const SENCE_FOREIGN_PAGE_SIZE = 10
+/** 定尾计划投稿 plan_foreign pk_type：2 图鉴 */
+const LIBRARY_PLAN_FOREIGN_PK_TYPE = 2 as const
+const PLAN_FOREIGN_PAGE_SIZE = 10
 
 const libraryForeignRefreshKey = ref(0)
 const libraryForeignLinkLoading = ref(false)
@@ -204,9 +229,21 @@ const library_video = ref<LibraryVideo[]>([])
 const library_pipe = ref<LibraryPipe[]>([])
 const spzModelViewerRef = ref<{ showModel: (models: Array<{ url: string; type?: 'splat' | 'model'; position?: [number, number, number]; rotation?: [number, number, number]; scale?: [number, number, number]; options?: Record<string, unknown> }>) => Promise<void> } | null>(null)
 
+type LibrarySkuStageKind = '定金' | '尾款'
+type LibrarySkuStageTime = [string, string]
+
+interface LibrarySkuStage {
+  stage: LibrarySkuStageKind
+  amount?: number
+  /** [开始, 结束] YYYY-MM-DD HH:mm:ss */
+  time?: LibrarySkuStageTime
+}
+
 interface LibrarySkuItem {
   library_pattern: string
   library_price?: number
+  /** 定金/尾款阶段（金额 + 时间） */
+  stages: LibrarySkuStage[]
   /** 版型备注（SKU 同级自定义字符串） */
   note?: string
   cover?: string
@@ -215,6 +252,7 @@ interface LibrarySkuItem {
 interface LibrarySkuRaw {
   library_pattern: string
   library_price?: unknown
+  stages?: unknown
   note?: unknown
   cover?: unknown
 }
@@ -260,9 +298,59 @@ const resolveSkuRawList = (jsonData: Record<string, unknown>): LibrarySkuRaw[] =
     .map((item) => ({
       library_pattern: String(item.library_pattern).trim(),
       library_price: item.library_price,
+      stages: item.stages,
       note: item.note,
       cover: item.cover
     }))
+}
+
+const normalizeSkuStageTime = (raw: unknown): LibrarySkuStageTime | undefined => {
+  if (!Array.isArray(raw) || raw.length < 2) return undefined
+  const start = String(raw[0] ?? '').trim()
+  const end = String(raw[1] ?? '').trim()
+  if (!start && !end) return undefined
+  return [start, end]
+}
+
+const normalizeSkuStages = (raw: unknown): LibrarySkuStage[] => {
+  if (!Array.isArray(raw)) return []
+  const out: LibrarySkuStage[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const stageName = String((item as LibrarySkuStage).stage || '').trim()
+    if (stageName !== '定金' && stageName !== '尾款') continue
+    const amountRaw = (item as { amount?: unknown }).amount
+    const amount = amountRaw != null && amountRaw !== '' ? Number(amountRaw) : undefined
+    const time = normalizeSkuStageTime((item as { time?: unknown }).time)
+    if ((amount == null || !Number.isFinite(amount)) && !time) continue
+    out.push({
+      stage: stageName,
+      amount: amount != null && Number.isFinite(amount) ? amount : undefined,
+      time
+    })
+  }
+  return out
+}
+
+const getSkuStage = (item: LibrarySkuItem, stage: LibrarySkuStageKind) =>
+  item.stages.find((row) => row.stage === stage)
+
+const formatSkuStagesSummary = (item: LibrarySkuItem) => {
+  const parts = item.stages
+    .filter((stage) => stage.amount != null)
+    .map((stage) => `${stage.stage} ${stage.amount}`)
+  return parts.join(' + ')
+}
+
+const formatSkuStageTimeText = (stage?: LibrarySkuStage) => {
+  const time = stage?.time
+  if (!time) return ''
+  const [start, end] = time
+  const fmt = (v: string) => (v && dayjs(v).isValid() ? dayjs(v).format('YY-MM-DD HH:mm') : '')
+  const a = fmt(start)
+  const b = fmt(end)
+  if (a && b) return `${a} ~ ${b}`
+  return a || b
 }
 
 const normalizeSkuCoverPath = (cover: string | undefined) => {
@@ -297,6 +385,7 @@ const librarySkuList = computed((): LibrarySkuItem[] => {
     return {
       library_pattern: name,
       library_price: record?.library_price != null ? Number(record.library_price) : undefined,
+      stages: normalizeSkuStages(record?.stages),
       note,
       cover
     }
@@ -1170,6 +1259,585 @@ async function confirmDeleteSenceForeign() {
   }
 }
 
+const planForeignRows = ref<PlanForeign[]>([])
+const planForeignLoading = ref(false)
+const planForeignPage = ref(1)
+const planForeignTotal = ref(0)
+const planForeignHasMore = computed(() => planForeignRows.value.length < planForeignTotal.value)
+const libraryPlanChooseRef = ref<InstanceType<typeof PlanChooseType> | null>(null)
+const libraryPlanSubmitLoading = ref(false)
+const libraryPlanImportRef = ref<InstanceType<typeof PlanAddEditType> | null>(null)
+const libraryPlanImportDraft = ref<PlanList | null>(null)
+/** 从图鉴入库服饰后导入定尾时，预关联刚创建的服饰 */
+const linkedClothesForPlanImport = ref<WardrobeClothes | null>(null)
+const deletePlanForeignLoading = ref(false)
+const showDeletePlanForeignConfirm = ref(false)
+const deletePlanForeignTarget = ref<PlanForeign | null>(null)
+
+function planForeignCoverSrc(plan?: PlanList | null) {
+  const path = firstPlanCoverPath(plan?.plan_cover) || PLAN_COVER_DEFAULT
+  return `${BASE_IMG}${path}?x-oss-process=image/quality,q_80/resize,w_300,h_300`
+}
+
+function isPlanForeignStarted(item: PlanForeign) {
+  return isPlanDeadlinePassed(item.plan?.end_time)
+}
+
+function isPlanForeignOwner(item: PlanForeign) {
+  const myId = user.user?.user_id
+  if (myId == null) return false
+  // 投稿用户可删（兼容 number/string）
+  return Number(item.user_id) === Number(myId)
+    || Number(item.plan?.create_user) === Number(myId)
+}
+
+function buildPlanImportDraft(plan: PlanList): PlanList {
+  return {
+    plan_name: plan.plan_name,
+    need_money: plan.need_money,
+    plan_note: plan.plan_note,
+    plan_cover: plan.plan_cover,
+    end_time: plan.end_time,
+    have_money: 0,
+    plan_list: (plan.plan_list || []).map((c) => ({
+      need_money: c.need_money,
+      end_time: c.end_time,
+      plan_note: c.plan_note
+    }))
+  }
+}
+
+let planForeignFetchSeq = 0
+
+async function fetchPlanForeignList(reset = false) {
+  const lid = library.value?.library_id
+  if (lid == null) return
+  // 非强制刷新时避免并发；reset 用序号丢弃过期响应，避免投稿后刷新被跳过
+  if (planForeignLoading.value && !reset) return
+  if (reset) {
+    planForeignPage.value = 1
+  }
+  const seq = ++planForeignFetchSeq
+  planForeignLoading.value = true
+  try {
+    const res = await getPlanForeignList({
+      page: planForeignPage.value,
+      pageSize: PLAN_FOREIGN_PAGE_SIZE,
+      where: {
+        pk_id: lid,
+        pk_type: LIBRARY_PLAN_FOREIGN_PK_TYPE
+      }
+    })
+    if (seq !== planForeignFetchSeq) return
+    const rows = (res.rows ?? [])
+      .map((item) => {
+        const listId = item.list_id ?? item.plan?.list_id
+        return listId == null ? item : { ...item, list_id: Number(listId) }
+      })
+      .filter((item) => item.list_id != null && item.plan != null)
+    planForeignTotal.value = res.count ?? 0
+    if (reset || planForeignPage.value === 1) {
+      planForeignRows.value = rows
+    } else {
+      planForeignRows.value.push(...rows)
+    }
+  } catch (error) {
+    console.error('获取定尾投稿列表失败:', error)
+    if (seq !== planForeignFetchSeq) return
+    if (reset || planForeignPage.value === 1) {
+      planForeignRows.value = []
+      planForeignTotal.value = 0
+    }
+  } finally {
+    if (seq === planForeignFetchSeq) {
+      planForeignLoading.value = false
+    }
+  }
+}
+
+function loadMorePlanForeign() {
+  if (!planForeignHasMore.value || planForeignLoading.value) return
+  planForeignPage.value += 1
+  void fetchPlanForeignList()
+}
+
+async function openLibrarySubmitPlan(e?: MouseEvent) {
+  if (!user.token) {
+    toast.add({
+      title: '请先登录',
+      description: '登录后可将自己的定尾计划投稿到本图鉴',
+      icon: 'i-heroicons-exclamation-circle',
+      color: 'orange'
+    })
+    return
+  }
+  if (!library.value?.library_id || libraryPlanSubmitLoading.value) return
+  const chooser = await waitForMountedRef({
+    mounted: libraryPlanChooseMounted,
+    getRef: () => libraryPlanChooseRef.value,
+    preload: loadPlanChoose,
+  })
+  chooser.showModel(e)
+}
+
+async function onLibraryPlanChosen(list: PlanList[]) {
+  const lid = library.value?.library_id
+  const selected = list[0]
+  if (lid == null || selected?.list_id == null || libraryPlanSubmitLoading.value) return
+
+  libraryPlanSubmitLoading.value = true
+  try {
+    await insertPlanForeign({
+      list_id: selected.list_id,
+      pk_type: LIBRARY_PLAN_FOREIGN_PK_TYPE,
+      pk_id: lid
+    })
+    toast.add({
+      title: '投稿成功',
+      description: '定尾计划已关联到本图鉴',
+      icon: 'i-heroicons-check-circle',
+      color: 'green'
+    })
+    planForeignPage.value = 1
+    await fetchPlanForeignList(true)
+  } catch (error: unknown) {
+    console.error('投稿定尾失败:', error)
+    const msg = error instanceof Error ? error.message : '请稍后重试'
+    toast.add({
+      title: '投稿失败',
+      description: msg,
+      icon: 'i-heroicons-x-circle',
+      color: 'red'
+    })
+  } finally {
+    libraryPlanSubmitLoading.value = false
+  }
+}
+
+/** 导入定尾：直接打开定尾计划创建弹窗（可选手动关联服饰） */
+async function openLibraryImportPlan(item: PlanForeign, e?: MouseEvent) {
+  if (!user.token) {
+    toast.add({
+      title: '请先登录',
+      description: '登录后可导入定尾计划到自己的账号',
+      icon: 'i-heroicons-exclamation-circle',
+      color: 'orange'
+    })
+    return
+  }
+  const plan = item.plan
+  if (!plan) return
+  linkedClothesForPlanImport.value = null
+  libraryPlanImportDraft.value = buildPlanImportDraft(plan)
+  const editor = await waitForMountedRef({
+    mounted: libraryPlanImportMounted,
+    getRef: () => libraryPlanImportRef.value,
+    preload: loadPlanAddEdit,
+  })
+  await nextTick()
+  editor.showModel(e)
+}
+
+/* ---------- 定尾车：版型有价格可加入，本地缓存；以 parent_id（为 0 则以自身 library_id）为基准 ---------- */
+/** 加入时的图鉴信息快照：同父图鉴的子图鉴共用一辆车 */
+interface PlanCartLibraryInfo {
+  libraryId: number
+  name: string
+  shopName: string
+  state: string
+  link: string
+  /** 封面相对路径（当前图鉴） */
+  cover: string
+  /** 顶级图鉴（有父则用父，否则自身） */
+  topLibraryId: number
+  topLibraryName: string
+  topLibraryCover: string
+  /** 尾款结束时间（YYYY-MM-DD HH:mm:ss） */
+  arrearsEnd: string | null
+  shopCountry?: number
+  currency: string
+}
+
+interface PatternPlanCartEntry {
+  id: string
+  patternName: string
+  note: string
+  price: number
+  stages: LibrarySkuStage[]
+  info: PlanCartLibraryInfo
+}
+
+interface PatternPlanCartRow {
+  entryId: string
+  patternName: string
+  note: string
+  amount: number
+  /** 定金 / 尾款；单一价格时为空 */
+  stage: '定金' | '尾款' | ''
+  /** 该阶段截止时间（time[1]） */
+  endTime?: string | null
+}
+
+interface PlanCartGroup {
+  topLibraryId: number
+  topLibraryName: string
+  topLibraryCover: string
+  entries: PatternPlanCartEntry[]
+  rows: PatternPlanCartRow[]
+  total: number
+}
+
+const PLAN_CART_STORAGE_PREFIX = 'qhx_library_plan_cart_v1:'
+const planCartList = ref<PatternPlanCartEntry[]>([])
+const showPlanCart = ref(false)
+const planImportSourceIds = ref<string[]>([])
+
+/** 缓存基准：有父图鉴用 parent_id，否则用自己的 library_id；详情未加载时为空 */
+const planCartBaseId = computed(() => {
+  const lib = library.value
+  if (!lib) return 0
+  return Number(lib.parent_id) || Number(lib.library_id) || 0
+})
+const planCartStorageKey = computed(() =>
+  planCartBaseId.value ? `${PLAN_CART_STORAGE_PREFIX}${planCartBaseId.value}` : ''
+)
+
+/** 当前内存中的车对应的缓存 key；与 planCartStorageKey 不一致时禁止写入，避免串到别的图鉴 */
+let planCartLoadedKey = ''
+
+const loadPlanCartFromStorage = () => {
+  if (typeof window === 'undefined') return
+  const key = planCartStorageKey.value
+  planCartLoadedKey = key
+  if (!key) {
+    planCartList.value = []
+    return
+  }
+  try {
+    const raw = window.localStorage.getItem(key)
+    const parsed = raw ? JSON.parse(raw) : []
+    planCartList.value = Array.isArray(parsed)
+      ? parsed
+        .filter((entry): entry is PatternPlanCartEntry => !!entry?.id && !!entry?.patternName && !!entry?.info)
+        .map((entry) => ({
+          ...entry,
+          stages: Array.isArray(entry.stages) ? normalizeSkuStages(entry.stages) : []
+        }))
+      : []
+  } catch {
+    planCartList.value = []
+  }
+}
+
+const savePlanCartToStorage = () => {
+  if (typeof window === 'undefined') return
+  const key = planCartStorageKey.value
+  if (!key || planCartLoadedKey !== key) return
+  try {
+    if (planCartList.value.length) {
+      window.localStorage.setItem(key, JSON.stringify(planCartList.value))
+    } else {
+      window.localStorage.removeItem(key)
+    }
+  } catch (error) {
+    console.warn('定尾车写入本地缓存失败', error)
+  }
+}
+
+const planCartHydrated = ref(false)
+onMounted(() => {
+  loadPlanCartFromStorage()
+  planCartHydrated.value = true
+})
+watch(planCartStorageKey, () => {
+  if (planCartHydrated.value) loadPlanCartFromStorage()
+})
+watch(planCartList, () => {
+  if (planCartHydrated.value) savePlanCartToStorage()
+}, { deep: true })
+
+const getSkuPlanPrice = (item: LibrarySkuItem): number => {
+  const amountStages = item.stages.filter((stage) => stage.amount != null)
+  const value = amountStages.length
+    ? amountStages.reduce((sum, stage) => sum + (stage.amount ?? 0), 0)
+    : Number(item.library_price) || 0
+  return Math.round(value * 100) / 100
+}
+
+const canAddSkuToPlanCart = (item: LibrarySkuItem) => getSkuPlanPrice(item) > 0
+
+/** 当前图鉴信息快照（含顶级图鉴） */
+const snapshotLibraryInfo = (): PlanCartLibraryInfo => {
+  const lib = library.value
+  const top = parent.value || lib
+  const arrearsEnd = lib?.arrears_end
+  return {
+    libraryId: Number(lib?.library_id) || 0,
+    name: lib?.name || '',
+    shopName: shop.value?.shop_name?.trim() || lib?.shop?.shop_name?.trim() || '',
+    state: lib?.state || '',
+    link: lib?.link || '',
+    cover: normalizeSkuCoverPath(lib?.cover),
+    topLibraryId: Number(top?.library_id) || Number(lib?.parent_id) || Number(lib?.library_id) || 0,
+    topLibraryName: top?.name || lib?.name || '',
+    topLibraryCover: normalizeSkuCoverPath(top?.cover || lib?.cover),
+    arrearsEnd: arrearsEnd && dayjs(arrearsEnd).isValid()
+      ? dayjs(arrearsEnd).format('YYYY-MM-DD HH:mm:ss')
+      : null,
+    shopCountry: lib?.shop_country,
+    currency: formatLabel(lib?.shop_country || 0, config.config?.money_type) || ''
+  }
+}
+
+const makePlanCartEntry = (item: LibrarySkuItem, id: string): PatternPlanCartEntry => ({
+  id,
+  patternName: item.library_pattern,
+  note: item.note?.trim() || '',
+  price: getSkuPlanPrice(item),
+  stages: item.stages
+    .filter((stage) => stage.amount != null && stage.amount > 0)
+    .map((stage) => ({
+      stage: stage.stage,
+      amount: stage.amount,
+      time: stage.time
+    })),
+  info: snapshotLibraryInfo()
+})
+
+/** 按「图鉴 + 版型 + 备注」识别同一条 */
+const findPlanCartIndexBySku = (item: LibrarySkuItem): number => {
+  const libraryId = Number(library.value?.library_id) || 0
+  const note = item.note?.trim() || ''
+  return planCartList.value.findIndex(
+    (entry) =>
+      entry.info.libraryId === libraryId
+      && entry.patternName === item.library_pattern
+      && entry.note === note
+  )
+}
+
+const isSkuInPlanCart = (item: LibrarySkuItem) => findPlanCartIndexBySku(item) >= 0
+
+const addSkuToPlanCart = (item: LibrarySkuItem) => {
+  if (!canAddSkuToPlanCart(item)) return
+  const index = findPlanCartIndexBySku(item)
+  // 已在车内：再点即移除
+  if (index >= 0) {
+    planCartList.value.splice(index, 1)
+    if (!planCartList.value.length) showPlanCart.value = false
+    showToast('已移出定尾车')
+    return
+  }
+  planCartList.value.push(
+    makePlanCartEntry(
+      item,
+      `cart-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    )
+  )
+  showToast('已加入定尾车')
+}
+
+const removeFromPlanCart = (id: string) => {
+  const index = planCartList.value.findIndex((entry) => entry.id === id)
+  if (index >= 0) planCartList.value.splice(index, 1)
+  if (!planCartList.value.length) showPlanCart.value = false
+}
+
+const clearPlanCartGroup = (topLibraryId: number) => {
+  planCartList.value = planCartList.value.filter((entry) => {
+    const tid = entry.info.topLibraryId || entry.info.libraryId
+    return tid !== topLibraryId
+  })
+  if (!planCartList.value.length) showPlanCart.value = false
+}
+
+const clearPlanCart = () => {
+  planCartList.value = []
+  showPlanCart.value = false
+}
+
+/** 金额换算为人民币（定尾计划按人民币记；无汇率则原值） */
+const toPlanMoney = (amount: number, info: PlanCartLibraryInfo): number => {
+  if (info.shopCountry == null) return amount
+  const rmb = exchangeRate(info.shopCountry, amount)
+  const value = rmb ? Number(rmb) : amount
+  return Number.isFinite(value) ? Math.round(value * 100) / 100 : amount
+}
+
+/** 条目 → 子计划行：有定金/尾款拆成两条，否则一条（金额已换算为人民币） */
+const getEntryRows = (entry: PatternPlanCartEntry): PatternPlanCartRow[] => {
+  const base = { entryId: entry.id, patternName: entry.patternName, note: entry.note }
+  const amountStages = (entry.stages || []).filter((stage) => stage.amount != null && stage.amount > 0)
+  if (amountStages.length) {
+    return amountStages.map((stage) => ({
+      ...base,
+      amount: toPlanMoney(stage.amount ?? 0, entry.info),
+      stage: stage.stage,
+      endTime: stage.time?.[1]?.trim() || null
+    }))
+  }
+  return [{ ...base, amount: toPlanMoney(entry.price, entry.info), stage: '', endTime: null }]
+}
+
+/** 按顶级图鉴分组：每个顶级图鉴一张卡片，下列子计划 */
+const planCartGroups = computed((): PlanCartGroup[] => {
+  const map = new Map<number, PlanCartGroup>()
+  for (const entry of planCartList.value) {
+    const topId = entry.info.topLibraryId || entry.info.libraryId || 0
+    let group = map.get(topId)
+    if (!group) {
+      group = {
+        topLibraryId: topId,
+        topLibraryName: entry.info.topLibraryName || entry.info.name || '未命名图鉴',
+        topLibraryCover: entry.info.topLibraryCover || entry.info.cover || '',
+        entries: [],
+        rows: [],
+        total: 0
+      }
+      map.set(topId, group)
+    }
+    group.entries.push(entry)
+    group.rows.push(...getEntryRows(entry))
+  }
+  for (const group of map.values()) {
+    group.total = Math.round(group.rows.reduce((sum, row) => sum + row.amount, 0) * 100) / 100
+  }
+  return [...map.values()]
+})
+
+const planCartCount = computed(() => planCartList.value.length)
+
+/** 条目列表 + 图鉴信息 → 定尾计划草稿（计划名/封面取顶级图鉴） */
+const buildPlanDraft = (entries: PatternPlanCartEntry[], info: PlanCartLibraryInfo): PlanList => {
+  const rows = entries.flatMap((entry) => getEntryRows(entry))
+  const stages = rows.map((row) => {
+    const label = [row.patternName, row.note].filter(Boolean).join(' ')
+    const sourceName = info.name && info.name !== info.topLibraryName ? info.name : ''
+    const noteCore = [sourceName, label].filter(Boolean).join(' · ')
+    const stageEnd = row.endTime && dayjs(row.endTime).isValid()
+      ? dayjs(row.endTime).format('YYYY-MM-DD HH:mm:ss')
+      : null
+    return {
+      need_money: row.amount,
+      end_time: stageEnd || (row.stage === '尾款' ? info.arrearsEnd : null),
+      plan_note: row.stage ? `${noteCore || label} · ${row.stage}` : (noteCore || label)
+    } as unknown as PlanList
+  })
+  const planName = (info.topLibraryName || info.name || '').slice(0, 20)
+  const noteParts = [
+    info.topLibraryName ? `图鉴：${info.topLibraryName}` : '',
+    info.shopName,
+    info.state,
+    info.link
+  ].filter(Boolean)
+  return {
+    plan_name: planName,
+    need_money: Math.round(rows.reduce((sum, row) => sum + row.amount, 0) * 100) / 100,
+    have_money: 0,
+    plan_note: noteParts.join(' · '),
+    plan_cover: info.topLibraryCover || info.cover,
+    plan_list: stages
+  }
+}
+
+const openPlanCart = () => {
+  if (!planCartList.value.length) {
+    showToast('定尾车是空的，先给有价格的版型点加号')
+    return
+  }
+  showPlanCart.value = true
+}
+
+const openPlanEditor = async (draft: PlanList, sourceIds: string[], e?: MouseEvent) => {
+  if (!user.token) {
+    showToast('请先登录')
+    return
+  }
+  // 定尾车生成：不带刚入库服饰关联
+  if (sourceIds.length) {
+    linkedClothesForPlanImport.value = null
+  }
+  libraryPlanImportDraft.value = draft
+  planImportSourceIds.value = sourceIds
+  showPlanCart.value = false
+  const editor = await waitForMountedRef({
+    mounted: libraryPlanImportMounted,
+    getRef: () => libraryPlanImportRef.value,
+    preload: loadPlanAddEdit,
+  })
+  await nextTick()
+  editor.showModel(e)
+}
+
+/** 按顶级图鉴分组生成 */
+const generatePlanFromGroup = (group: PlanCartGroup, e?: MouseEvent) => {
+  if (!group.entries.length) return
+  const info = {
+    ...group.entries[0].info,
+    topLibraryId: group.topLibraryId,
+    topLibraryName: group.topLibraryName,
+    topLibraryCover: group.topLibraryCover,
+    name: group.topLibraryName,
+    cover: group.topLibraryCover
+  }
+  return openPlanEditor(
+    buildPlanDraft(group.entries, info),
+    group.entries.map((entry) => entry.id),
+    e
+  )
+}
+
+/** 创建成功：把已用于生成的条目移出车；清空入库定尾关联 */
+const onLibraryPlanImportInserted = () => {
+  const ids = new Set(planImportSourceIds.value)
+  planCartList.value = planCartList.value.filter((entry) => !ids.has(entry.id))
+  planImportSourceIds.value = []
+  libraryPlanImportDraft.value = null
+  linkedClothesForPlanImport.value = null
+  pendingImportedClothes.value = null
+}
+
+function openDeletePlanForeignConfirm(item: PlanForeign) {
+  if (!isPlanForeignOwner(item)) return
+  if (deletePlanForeignLoading.value) return
+  deletePlanForeignTarget.value = item
+  showDeletePlanForeignConfirm.value = true
+}
+
+async function confirmDeletePlanForeign() {
+  const item = deletePlanForeignTarget.value
+  const lid = library.value?.library_id
+  if (item == null || lid == null || deletePlanForeignLoading.value) return
+  if (!isPlanForeignOwner(item)) return
+
+  deletePlanForeignLoading.value = true
+  try {
+    await deletePlanForeign({
+      list_id: item.list_id,
+      pk_type: LIBRARY_PLAN_FOREIGN_PK_TYPE,
+      pk_id: lid
+    })
+    toast.add({
+      title: '已移除投稿',
+      icon: 'i-heroicons-check-circle',
+      color: 'green'
+    })
+    showDeletePlanForeignConfirm.value = false
+    deletePlanForeignTarget.value = null
+    planForeignPage.value = 1
+    await fetchPlanForeignList(true)
+  } catch (error) {
+    console.error('移除定尾投稿失败:', error)
+    toast.add({
+      title: '移除失败',
+      icon: 'i-heroicons-x-circle',
+      color: 'red'
+    })
+  } finally {
+    deletePlanForeignLoading.value = false
+  }
+}
+
 const routeLibraryId = computed(() => {
   const n = Number.parseInt(String(route.params.id), 10)
   return Number.isNaN(n) ? null : n
@@ -1212,7 +1880,10 @@ onMounted(async () => {
     prefetchLibraryTabCounts(),
   ]
   if (lid != null) {
-    clientTasks.push(fetchSenceForeignList(true))
+    if (SHOW_LIBRARY_SCENE) {
+      clientTasks.push(fetchSenceForeignList(true))
+    }
+    clientTasks.push(fetchPlanForeignList(true))
     if (similarRecommendEnabled.value) {
       clientTasks.push(fetchSimilarLibraries(lid))
     }
@@ -1237,6 +1908,9 @@ watch(routeLibraryId, (lid) => {
     senceForeignRows.value = []
     senceForeignTotal.value = 0
     senceForeignPage.value = 1
+    planForeignRows.value = []
+    planForeignTotal.value = 0
+    planForeignPage.value = 1
     libraryMatchingTabCount.value = undefined
     matchingListItems.value = []
     matchingListTotal.value = 0
@@ -1252,7 +1926,10 @@ watch(routeLibraryId, (lid) => {
     similarRows.value = []
     similarLoading.value = false
   }
-  void fetchSenceForeignList(true)
+  if (SHOW_LIBRARY_SCENE) {
+    void fetchSenceForeignList(true)
+  }
+  void fetchPlanForeignList(true)
 })
 
 watch(showMatchingModal, (open) => {
@@ -1429,15 +2106,180 @@ const checkWardrobeStatus = async () => {
   }
 }
 
-// 监听衣柜添加成功事件
-const handleClothesAddSuccess = () => {
+/** 加入衣柜时记住型色选择，成功后若未建计划可带入定尾 */
+const pendingClothesImportChoose = ref<LibraryTypeColorChooseResult | null>(null)
+const pendingImportedClothes = ref<WardrobeClothes | null>(null)
+const showImportPlanAfterClothesConfirm = ref(false)
+const showClothesImportPlanStagePicker = ref(false)
+
+interface ClothesImportPlanStageOption {
+  id: string
+  patternName: string
+  note?: string
+  stage: LibrarySkuStageKind
+  amount: number
+  endTime: string | null
+  selected: boolean
+}
+
+const clothesImportPlanStageOptions = ref<ClothesImportPlanStageOption[]>([])
+
+const resolveSkuStageEndTime = (stage?: LibrarySkuStage | null) => {
+  const end = stage?.time?.[1]?.trim()
+  if (end && dayjs(end).isValid()) return dayjs(end).format('YYYY-MM-DD HH:mm:ss')
+  const start = stage?.time?.[0]?.trim()
+  if (start && dayjs(start).isValid()) return dayjs(start).format('YYYY-MM-DD HH:mm:ss')
+  return null
+}
+
+/** 按入库所选版型（无则全量 SKU）列出定金/尾款；无金额按 0，有时间带结束时间 */
+const buildClothesImportPlanStageOptions = (): ClothesImportPlanStageOption[] => {
+  const labels = (pendingClothesImportChoose.value?.selected_type_labels || [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+  const skus = librarySkuList.value
+  const patterns = labels.length
+    ? labels.map((name) => {
+      const sku = skus.find((item) => item.library_pattern === name)
+      return { name, sku, note: sku?.note }
+    })
+    : skus.map((sku) => ({
+      name: sku.library_pattern,
+      sku,
+      note: sku.note
+    }))
+
+  if (!patterns.length) {
+    patterns.push({
+      name: library.value?.name || '定尾计划',
+      sku: undefined,
+      note: undefined
+    })
+  }
+
+  const stageKinds: LibrarySkuStageKind[] = ['定金', '尾款']
+  const options: ClothesImportPlanStageOption[] = []
+  for (const pattern of patterns) {
+    for (const stage of stageKinds) {
+      const row = pattern.sku ? getSkuStage(pattern.sku, stage) : undefined
+      options.push({
+        id: `${pattern.name}__${stage}__${options.length}`,
+        patternName: pattern.name,
+        note: pattern.note,
+        stage,
+        amount: row?.amount != null && Number.isFinite(row.amount) ? Number(row.amount) : 0,
+        endTime: resolveSkuStageEndTime(row),
+        selected: true
+      })
+    }
+  }
+  return options
+}
+
+const clearClothesImportPlanFlow = () => {
+  pendingClothesImportChoose.value = null
+  pendingImportedClothes.value = null
+  showImportPlanAfterClothesConfirm.value = false
+  showClothesImportPlanStagePicker.value = false
+  clothesImportPlanStageOptions.value = []
+}
+
+const cancelClothesImportPlanFlow = () => {
+  clearClothesImportPlanFlow()
+  linkedClothesForPlanImport.value = null
+}
+
+// 监听衣柜添加成功：记录返回的服饰；未创建计划时询问是否导入定尾
+const handleClothesAddSuccess = (clothes?: WardrobeClothes) => {
   // 重新检查状态
-  checkWardrobeStatus()
+  void checkWardrobeStatus()
   // 更新总数
   if (library.value) {
     wardrobeCount.value = (wardrobeCount.value || 0) + 1
     isInWardrobe.value = true
   }
+
+  const created = clothes?.clothes_id != null ? clothes : null
+  const hasPlan = created != null && created.plan_id != null && Number(created.plan_id) > 0
+  if (!created || hasPlan) {
+    clearClothesImportPlanFlow()
+    return
+  }
+
+  pendingImportedClothes.value = created
+  showImportPlanAfterClothesConfirm.value = true
+}
+
+const confirmImportPlanAfterClothes = () => {
+  showImportPlanAfterClothesConfirm.value = false
+  clothesImportPlanStageOptions.value = buildClothesImportPlanStageOptions()
+  showClothesImportPlanStagePicker.value = true
+}
+
+const toggleClothesImportPlanStage = (id: string) => {
+  const row = clothesImportPlanStageOptions.value.find((item) => item.id === id)
+  if (row) row.selected = !row.selected
+}
+
+const selectAllClothesImportPlanStages = (selected: boolean) => {
+  for (const row of clothesImportPlanStageOptions.value) {
+    row.selected = selected
+  }
+}
+
+const buildPlanDraftFromClothesImportStages = (stages: ClothesImportPlanStageOption[]): PlanList => {
+  const lib = library.value
+  const top = parent.value || lib
+  const planList = stages.map((row) => {
+    const label = [row.patternName, row.note].filter(Boolean).join(' ')
+    return {
+      need_money: row.amount,
+      end_time: row.endTime,
+      plan_note: `${label || row.patternName} · ${row.stage}`
+    } as unknown as PlanList
+  })
+  const needMoney = Math.round(
+    stages.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100
+  ) / 100
+  const planName = (top?.name || lib?.name || '定尾计划').slice(0, 20)
+  const cover = normalizeSkuCoverPath(top?.cover || lib?.cover)
+  return {
+    plan_name: planName,
+    need_money: needMoney,
+    have_money: 0,
+    plan_note: [
+      planName ? `图鉴：${planName}` : '',
+      shop.value?.shop_name || lib?.shop?.shop_name || '',
+      lib?.state || '',
+      lib?.link || ''
+    ].filter(Boolean).join(' · '),
+    plan_cover: cover || undefined,
+    plan_list: planList
+  }
+}
+
+const confirmClothesImportPlanStages = async (e?: MouseEvent) => {
+  const selected = clothesImportPlanStageOptions.value.filter((row) => row.selected)
+  if (!selected.length) {
+    showToast('请至少选择一条定金/尾款')
+    return
+  }
+  const clothes = pendingImportedClothes.value
+  if (!clothes?.clothes_id) {
+    cancelClothesImportPlanFlow()
+    return
+  }
+  linkedClothesForPlanImport.value = {
+    clothes_id: clothes.clothes_id,
+    clothes_note: clothes.clothes_note,
+    clothes_img: clothes.clothes_img,
+    plan_id: clothes.plan_id
+  }
+  const draft = buildPlanDraftFromClothesImportStages(selected)
+  showClothesImportPlanStagePicker.value = false
+  pendingClothesImportChoose.value = null
+  clothesImportPlanStageOptions.value = []
+  await openPlanEditor(draft, [], e)
 }
 
 // 打开加入衣柜流程 - 第一步：选择图鉴颜色
@@ -1460,6 +2302,8 @@ const handleAddToWardrobe = async () => {
     })
     return
   }
+  clearClothesImportPlanFlow()
+  linkedClothesForPlanImport.value = null
   const chooser = await waitForMountedRef({
     mounted: libraryTypeColorChooseMounted,
     getRef: () => libraryTypeColorChooseRef.value,
@@ -1470,6 +2314,7 @@ const handleAddToWardrobe = async () => {
 
 // 图鉴颜色选择完成 → 打开新增服饰
 const handleLibraryTypeColorChoose = async (data: LibraryTypeColorChooseResult) => {
+  pendingClothesImportChoose.value = data
   // 等型色弹窗 Teleport leave 结束再开 ClothesAdd，避免 Safari：null.parentNode
   await nextTick()
   await new Promise<void>((resolve) => setTimeout(resolve, 280))
@@ -2558,51 +3403,84 @@ const libraryChildThumbImgClass =
           </div>
           <div v-if="hasSku" class="mb-1">
             <h3 class="text-sm m-1">版型/参考价</h3>
-            <div class="flex gap-2 overflow-x-auto pb-1 m-2 -mx-1 px-1">
+            <div class="flex gap-2 overflow-x-auto overflow-y-visible pb-1 pt-2 m-2 -mx-1 px-2">
               <div
                 v-for="(item, index) in librarySkuList"
                 :key="index"
-                class="flex-shrink-0 w-[108px] max-md:w-[96px] rounded-[10px] border border-gray-100 dark:border-gray-700 overflow-hidden bg-white dark:bg-gray-900/40 shadow-sm"
+                class="relative flex flex-shrink-0 flex-col w-[108px] max-md:w-[96px]"
               >
-                <div class="w-full h-[108px] max-md:h-[96px] overflow-hidden bg-gray-100 dark:bg-gray-800">
-                  <QhxPreviewImage
-                    v-if="item.cover"
-                    :list="[{ src: librarySkuCoverThumb(item.cover), alt: item.library_pattern }]"
-                    :preview="[librarySkuCoverPreview(item.cover)]"
-                    className="block w-full h-full object-cover cursor-pointer"
+                <button
+                  v-if="canAddSkuToPlanCart(item)"
+                  type="button"
+                  class="absolute -right-1.5 -top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-white text-white shadow-sm dark:border-gray-800"
+                  :class="isSkuInPlanCart(item) ? 'bg-red-500' : 'bg-qhx-primary'"
+                  :title="isSkuInPlanCart(item) ? '移出定尾车' : '加入定尾车'"
+                  @click="addSkuToPlanCart(item)"
+                >
+                  <UIcon
+                    :name="isSkuInPlanCart(item) ? 'i-heroicons-minus' : 'i-heroicons-plus'"
+                    class="h-3.5 w-3.5"
                   />
-                  <div
-                    v-else
-                    class="flex h-full w-full items-center justify-center text-[10px] leading-tight text-center text-gray-400 dark:text-gray-500 px-1"
-                  >
-                    暂无封面
+                </button>
+                <div class="overflow-hidden rounded-[10px] border border-gray-100 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900/40">
+                  <div class="w-full h-[108px] max-md:h-[96px] overflow-hidden bg-gray-100 dark:bg-gray-800">
+                    <QhxPreviewImage
+                      v-if="item.cover"
+                      :list="[{ src: librarySkuCoverThumb(item.cover), alt: item.library_pattern }]"
+                      :preview="[librarySkuCoverPreview(item.cover)]"
+                      className="block w-full h-full object-cover cursor-pointer"
+                    />
+                    <div
+                      v-else
+                      class="flex h-full w-full items-center justify-center text-[10px] leading-tight text-center text-gray-400 dark:text-gray-500 px-1"
+                    >
+                      暂无封面
+                    </div>
                   </div>
-                </div>
-                <div class="p-1.5 flex flex-col gap-1 min-h-[52px]">
-                  <p
-                    class="text-xs font-medium text-gray-900 dark:text-gray-100 leading-snug line-clamp-2"
-                    :title="item.library_pattern"
-                  >
-                    <!-- @click="jumpToWiki({ wiki_name: item.library_pattern, type_id: 1 })" -->
-                    {{ item.library_pattern }}
-                  </p>
-                  <p
-                    v-if="item.note"
-                    class="text-[10px] text-gray-500 dark:text-gray-400 leading-snug line-clamp-2"
-                    :title="item.note"
-                  >
-                    {{ item.note }}
-                  </p>
-                  <div v-if="item.library_price" class="mt-auto text-qhx-primary font-semibold text-[11px] leading-tight">
-                    <p>
-                      {{ item.library_price }} {{ formatLabel(library.shop_country || 0, config.config?.money_type) }}
+                  <div class="p-1.5 flex flex-col gap-1 min-h-[52px]">
+                    <p
+                      class="text-xs font-medium text-gray-900 dark:text-gray-100 leading-snug line-clamp-2"
+                      :title="item.library_pattern"
+                    >
+                      <!-- @click="jumpToWiki({ wiki_name: item.library_pattern, type_id: 1 })" -->
+                      {{ item.library_pattern }}
                     </p>
                     <p
-                      v-if="library.shop_country !== undefined && exchangeRate(library.shop_country, item.library_price)"
-                      class="text-[10px] font-normal mt-0.5"
-                      style="color: #ffaa7f;"
+                      v-if="item.note"
+                      class="text-[10px] text-gray-500 dark:text-gray-400 leading-snug line-clamp-2"
+                      :title="item.note"
                     >
-                      ≈{{ exchangeRate(library.shop_country, item.library_price) }}元
+                      {{ item.note }}
+                    </p>
+                    <div v-if="item.library_price" class="mt-auto text-qhx-primary font-semibold text-[11px] leading-tight">
+                      <p>
+                        {{ item.library_price }} {{ formatLabel(library.shop_country || 0, config.config?.money_type) }}
+                      </p>
+                      <p
+                        v-if="library.shop_country !== undefined && exchangeRate(library.shop_country, item.library_price)"
+                        class="text-[10px] font-normal mt-0.5"
+                        style="color: #ffaa7f;"
+                      >
+                        ≈{{ exchangeRate(library.shop_country, item.library_price) }}元
+                      </p>
+                    </div>
+                    <p
+                      v-if="formatSkuStagesSummary(item)"
+                      class="text-[10px] text-gray-500 dark:text-gray-400 leading-snug"
+                    >
+                      {{ formatSkuStagesSummary(item) }}
+                    </p>
+                    <p
+                      v-if="formatSkuStageTimeText(getSkuStage(item, '定金'))"
+                      class="text-[10px] text-gray-400 dark:text-gray-500 leading-snug"
+                    >
+                      定金 {{ formatSkuStageTimeText(getSkuStage(item, '定金')) }}
+                    </p>
+                    <p
+                      v-if="formatSkuStageTimeText(getSkuStage(item, '尾款'))"
+                      class="text-[10px] text-gray-400 dark:text-gray-500 leading-snug"
+                    >
+                      尾款 {{ formatSkuStageTimeText(getSkuStage(item, '尾款')) }}
                     </p>
                   </div>
                 </div>
@@ -2967,90 +3845,182 @@ const libraryChildThumbImgClass =
         v-if="library"
         class="p-3 px-8 max-md:px-3"
       >
+        <!-- 场景投稿：临时隐藏，改展示定尾计划 -->
+        <template v-if="SHOW_LIBRARY_SCENE">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <p class="text-xs text-gray-500 dark:text-gray-400">关联场景</p>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full bg-qhx-primary px-3 py-1.5 text-sm font-medium text-qhx-inverted shadow-sm hover:bg-qhx-primaryHover transition-colors disabled:opacity-50"
+              :disabled="librarySceneSubmitLoading || !library?.library_id"
+              @click="openLibrarySubmitScene($event)"
+            >
+              <UIcon
+                :name="librarySceneSubmitLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+                class="text-base"
+                :class="{ 'animate-spin': librarySceneSubmitLoading }"
+              />
+              <span>{{ librarySceneSubmitLoading ? '投稿中…' : '投稿场景' }}</span>
+            </button>
+          </div>
+          <div v-if="senceForeignLoading && senceForeignRows.length === 0" class="text-sm text-gray-500 py-2">
+            加载中…
+          </div>
+          <div v-else-if="senceForeignRows.length === 0" class="text-sm text-gray-500 dark:text-gray-400 py-2">
+            暂无关联场景，可将自己的场景投稿到本图鉴
+          </div>
+          <div v-else class="flex gap-3 overflow-x-auto pb-1">
+            <div
+              v-for="item in senceForeignRows"
+              :key="item.foreign_id"
+              class="relative flex-shrink-0 w-[120px] max-md:w-[100px] rounded-[10px] border border-gray-100 dark:border-gray-700 overflow-hidden shadow-sm hover:shadow-md transition-shadow bg-white dark:bg-gray-900/40"
+            >
+              <button
+                v-if="isSenceForeignSceneOwner(item)"
+                type="button"
+                class="absolute top-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-red-500 shadow-md ring-1 ring-gray-200/80 hover:bg-red-50 dark:bg-gray-800/95 dark:ring-gray-600 dark:hover:bg-red-950/40 disabled:opacity-50"
+                :disabled="deleteSenceForeignLoading && deleteSenceForeignTarget?.foreign_id === item.foreign_id"
+                aria-label="移除投稿"
+                @click.stop="openDeleteSenceForeignConfirm(item)"
+              >
+                <UIcon
+                  :name="deleteSenceForeignLoading && deleteSenceForeignTarget?.foreign_id === item.foreign_id ? 'i-heroicons-arrow-path' : 'i-heroicons-trash'"
+                  class="h-4 w-4"
+                  :class="{ 'animate-spin': deleteSenceForeignLoading && deleteSenceForeignTarget?.foreign_id === item.foreign_id }"
+                />
+              </button>
+              <button
+                type="button"
+                class="block w-full text-left cursor-pointer"
+                :aria-label="item.sence?.sence_desc || '查看场景'"
+                @click="jumpToSceneDetail(resolveSenceForeignSceneId(item))"
+              >
+                <div class="relative aspect-[3/4] w-full bg-gray-100 dark:bg-gray-800">
+                  <img
+                    :src="`${BASE_IMG}${item.sence?.sence_cover || 'static/plan_cover/default.jpg'}?x-oss-process=image/quality,q_80/resize,w_300,h_400`"
+                    :alt="item.sence?.sence_desc || '场景封面'"
+                    class="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                </div>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover transition-colors disabled:opacity-50"
+                :disabled="cloneSceneLoading && cloneTargetSceneId === resolveSenceForeignSceneId(item)"
+                @click.stop="openCloneSenceForeignConfirm(item)"
+              >
+                <UIcon
+                  :name="cloneSceneLoading && cloneTargetSceneId === resolveSenceForeignSceneId(item) ? 'i-heroicons-arrow-path' : 'i-heroicons-document-duplicate'"
+                  class="text-sm"
+                  :class="{ 'animate-spin': cloneSceneLoading && cloneTargetSceneId === resolveSenceForeignSceneId(item) }"
+                />
+                <span>克隆</span>
+              </button>
+            </div>
+            <button
+              v-if="senceForeignHasMore"
+              type="button"
+              class="flex-shrink-0 w-[88px] max-md:w-[72px] self-stretch min-h-[120px] rounded-[10px] border border-dashed border-gray-200 dark:border-gray-600 flex flex-col items-center justify-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:border-qhx-primary hover:text-qhx-primary transition-colors disabled:opacity-60"
+              :disabled="senceForeignLoading"
+              @click="loadMoreSenceForeign"
+            >
+              <UIcon
+                :name="senceForeignLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+                class="text-lg"
+                :class="{ 'animate-spin': senceForeignLoading }"
+              />
+              <span>{{ senceForeignLoading ? '加载中' : '加载更多' }}</span>
+            </button>
+          </div>
+        </template>
+
         <div class="mb-2 flex items-center justify-between gap-2">
-          <p class="text-xs text-gray-500 dark:text-gray-400">关联场景</p>
+          <p class="text-xs text-gray-500 dark:text-gray-400">定尾计划</p>
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-full bg-qhx-primary px-3 py-1.5 text-sm font-medium text-qhx-inverted shadow-sm hover:bg-qhx-primaryHover transition-colors disabled:opacity-50"
-            :disabled="librarySceneSubmitLoading || !library?.library_id"
-            @click="openLibrarySubmitScene($event)"
+            :disabled="libraryPlanSubmitLoading || !library?.library_id"
+            @click="openLibrarySubmitPlan($event)"
           >
             <UIcon
-              :name="librarySceneSubmitLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+              :name="libraryPlanSubmitLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
               class="text-base"
-              :class="{ 'animate-spin': librarySceneSubmitLoading }"
+              :class="{ 'animate-spin': libraryPlanSubmitLoading }"
             />
-            <span>{{ librarySceneSubmitLoading ? '投稿中…' : '投稿场景' }}</span>
+            <span>{{ libraryPlanSubmitLoading ? '投稿中…' : '投稿定尾' }}</span>
           </button>
         </div>
-        <div v-if="senceForeignLoading && senceForeignRows.length === 0" class="text-sm text-gray-500 py-2">
+        <div v-if="planForeignLoading && planForeignRows.length === 0" class="text-sm text-gray-500 py-2">
           加载中…
         </div>
-        <div v-else-if="senceForeignRows.length === 0" class="text-sm text-gray-500 dark:text-gray-400 py-2">
-          暂无关联场景，可将自己的场景投稿到本图鉴
+        <div v-else-if="planForeignRows.length === 0" class="text-sm text-gray-500 dark:text-gray-400 py-2">
+          暂无定尾计划。投稿后他人可导入到自己的定尾（可选关联服饰）
         </div>
         <div v-else class="flex gap-3 overflow-x-auto pb-1">
           <div
-            v-for="item in senceForeignRows"
+            v-for="item in planForeignRows"
             :key="item.foreign_id"
-            class="relative flex-shrink-0 w-[120px] max-md:w-[100px] rounded-[10px] border border-gray-100 dark:border-gray-700 overflow-hidden shadow-sm hover:shadow-md transition-shadow bg-white dark:bg-gray-900/40"
+            class="relative flex-shrink-0 w-[140px] max-md:w-[120px] rounded-[10px] border border-gray-100 dark:border-gray-700 overflow-hidden shadow-sm hover:shadow-md transition-shadow bg-white dark:bg-gray-900/40"
           >
             <button
-              v-if="isSenceForeignSceneOwner(item)"
+              v-if="isPlanForeignOwner(item)"
               type="button"
               class="absolute top-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-red-500 shadow-md ring-1 ring-gray-200/80 hover:bg-red-50 dark:bg-gray-800/95 dark:ring-gray-600 dark:hover:bg-red-950/40 disabled:opacity-50"
-              :disabled="deleteSenceForeignLoading && deleteSenceForeignTarget?.foreign_id === item.foreign_id"
+              :disabled="deletePlanForeignLoading && deletePlanForeignTarget?.foreign_id === item.foreign_id"
               aria-label="移除投稿"
-              @click.stop="openDeleteSenceForeignConfirm(item)"
+              @click.stop="openDeletePlanForeignConfirm(item)"
             >
               <UIcon
-                :name="deleteSenceForeignLoading && deleteSenceForeignTarget?.foreign_id === item.foreign_id ? 'i-heroicons-arrow-path' : 'i-heroicons-trash'"
+                :name="deletePlanForeignLoading && deletePlanForeignTarget?.foreign_id === item.foreign_id ? 'i-heroicons-arrow-path' : 'i-heroicons-trash'"
                 class="h-4 w-4"
-                :class="{ 'animate-spin': deleteSenceForeignLoading && deleteSenceForeignTarget?.foreign_id === item.foreign_id }"
+                :class="{ 'animate-spin': deletePlanForeignLoading && deletePlanForeignTarget?.foreign_id === item.foreign_id }"
               />
             </button>
-            <button
-              type="button"
-              class="block w-full text-left cursor-pointer"
-              :aria-label="item.sence?.sence_desc || '查看场景'"
-              @click="jumpToSceneDetail(resolveSenceForeignSceneId(item))"
-            >
-              <div class="relative aspect-[3/4] w-full bg-gray-100 dark:bg-gray-800">
-                <img
-                  :src="`${BASE_IMG}${item.sence?.sence_cover || 'static/plan_cover/default.jpg'}?x-oss-process=image/quality,q_80/resize,w_300,h_400`"
-                  :alt="item.sence?.sence_desc || '场景封面'"
-                  class="w-full h-full object-cover"
-                  loading="lazy"
-                />
+            <div class="relative aspect-square w-full bg-gray-100 dark:bg-gray-800">
+              <img
+                :src="planForeignCoverSrc(item.plan)"
+                :alt="item.plan?.plan_name || '定尾计划'"
+                class="w-full h-full object-cover"
+                loading="lazy"
+              />
+              <span
+                v-if="isPlanForeignStarted(item)"
+                class="absolute left-1.5 top-1.5 z-[1] rounded px-1.5 py-0.5 text-[10px] font-medium leading-none bg-black/65 text-white"
+              >
+                已开始
+              </span>
+            </div>
+            <div class="px-2 py-1.5">
+              <div class="text-xs font-medium text-gray-900 dark:text-gray-100 truncate">
+                {{ item.plan?.plan_name || '未命名计划' }}
               </div>
-            </button>
+              <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                需 {{ item.plan?.need_money ?? 0 }}
+              </div>
+            </div>
             <button
               type="button"
-              class="w-full flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover transition-colors disabled:opacity-50"
-              :disabled="cloneSceneLoading && cloneTargetSceneId === resolveSenceForeignSceneId(item)"
-              @click.stop="openCloneSenceForeignConfirm(item)"
+              class="w-full flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-qhx-primary text-qhx-inverted hover:bg-qhx-primaryHover transition-colors"
+              @click.stop="openLibraryImportPlan(item, $event)"
             >
-              <UIcon
-                :name="cloneSceneLoading && cloneTargetSceneId === resolveSenceForeignSceneId(item) ? 'i-heroicons-arrow-path' : 'i-heroicons-document-duplicate'"
-                class="text-sm"
-                :class="{ 'animate-spin': cloneSceneLoading && cloneTargetSceneId === resolveSenceForeignSceneId(item) }"
-              />
-              <span>克隆</span>
+              <UIcon name="i-heroicons-arrow-down-tray" class="text-sm" />
+              <span>导入</span>
             </button>
           </div>
           <button
-            v-if="senceForeignHasMore"
+            v-if="planForeignHasMore"
             type="button"
             class="flex-shrink-0 w-[88px] max-md:w-[72px] self-stretch min-h-[120px] rounded-[10px] border border-dashed border-gray-200 dark:border-gray-600 flex flex-col items-center justify-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:border-qhx-primary hover:text-qhx-primary transition-colors disabled:opacity-60"
-            :disabled="senceForeignLoading"
-            @click="loadMoreSenceForeign"
+            :disabled="planForeignLoading"
+            @click="loadMorePlanForeign"
           >
             <UIcon
-              :name="senceForeignLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
+              :name="planForeignLoading ? 'i-heroicons-arrow-path' : 'i-heroicons-plus'"
               class="text-lg"
-              :class="{ 'animate-spin': senceForeignLoading }"
+              :class="{ 'animate-spin': planForeignLoading }"
             />
-            <span>{{ senceForeignLoading ? '加载中' : '加载更多' }}</span>
+            <span>{{ planForeignLoading ? '加载中' : '加载更多' }}</span>
           </button>
         </div>
       </div>
@@ -3302,6 +4272,20 @@ const libraryChildThumbImgClass =
         ref="librarySceneChooseRef"
         :multiple="false"
         @choose="onLibrarySceneChosen"
+      />
+      <PlanChoose
+        v-if="libraryPlanChooseMounted"
+        ref="libraryPlanChooseRef"
+        @choose="onLibraryPlanChosen"
+      />
+      <PlanAddEdit
+        v-if="libraryPlanImportMounted"
+        ref="libraryPlanImportRef"
+        :plan-list="libraryPlanImportDraft"
+        :as-import="true"
+        :enable-link-clothes="true"
+        :linked-clothes="linkedClothesForPlanImport"
+        @insert="onLibraryPlanImportInserted"
       />
       <CommunityPostModal
         v-if="libraryReturnPostModalMounted"
@@ -3824,6 +4808,287 @@ const libraryChildThumbImgClass =
               class="h-4 w-4 animate-spin"
             />
             {{ deleteSenceForeignLoading ? '删除中…' : '确认删除' }}
+          </button>
+        </div>
+      </div>
+    </QhxModal>
+
+    <!-- 定尾车悬浮按钮：类似衣柜搭配车（仅客户端挂载，避免 SSR / 水合碰 DOM） -->
+    <ClientOnly>
+      <QhxFloatingButton
+        v-show="planCartCount > 0"
+        initial-position="bottom-left"
+        :snap-edges="['left', 'right']"
+      >
+        <button
+          type="button"
+          class="relative flex h-12 w-12 items-center justify-center rounded-full bg-qhx-primary text-white shadow-lg"
+          aria-label="打开定尾车"
+          @click="openPlanCart"
+        >
+          <UIcon name="material-symbols:add-shopping-cart-rounded" class="text-2xl" />
+          <span
+            class="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white"
+          >
+            {{ planCartCount > 99 ? '99+' : planCartCount }}
+          </span>
+        </button>
+      </QhxFloatingButton>
+    </ClientOnly>
+
+    <!-- 定尾车：按顶级图鉴分组，下列子计划；每组右下角生成定尾计划 -->
+    <QhxModal v-model="showPlanCart">
+      <div
+        class="flex max-h-[min(640px,calc(100dvh-4rem))] w-[95vw] max-w-md flex-col overflow-hidden rounded-2xl border border-gray-200/60 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800"
+      >
+        <div class="flex shrink-0 items-center justify-between border-b border-gray-200/60 px-4 py-3 dark:border-gray-700">
+          <h3 class="flex items-center gap-2 text-base font-semibold text-gray-800 dark:text-gray-100">
+            <UIcon name="material-symbols:add-shopping-cart-rounded" class="h-5 w-5 text-qhx-primary" />
+            定尾车
+            <span class="text-sm font-normal text-gray-400">（{{ planCartCount }}）</span>
+          </h3>
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+            aria-label="关闭"
+            @click="showPlanCart = false"
+          >
+            <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+          <div
+            v-for="group in planCartGroups"
+            :key="group.topLibraryId"
+            class="rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-900"
+          >
+            <div class="flex items-center gap-2">
+              <div class="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+                <img
+                  v-if="group.topLibraryCover"
+                  :src="`${BASE_IMG}${group.topLibraryCover}?x-oss-process=image/quality,q_80/resize,w_120,h_120`"
+                  :alt="group.topLibraryName"
+                  class="h-full w-full object-cover"
+                />
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {{ group.topLibraryName }}
+                </p>
+                <p class="text-xs text-gray-400">
+                  {{ group.rows.length }} 条子计划 · 合计 ¥{{ group.total }}
+                </p>
+              </div>
+              <button
+                type="button"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700"
+                aria-label="清空该图鉴"
+                @click="clearPlanCartGroup(group.topLibraryId)"
+              >
+                <UIcon name="i-heroicons-trash" class="h-4 w-4" />
+              </button>
+            </div>
+            <div class="mt-2 space-y-1.5 border-t border-gray-200/70 pt-2 dark:border-gray-700">
+              <div
+                v-for="(row, rowIndex) in group.rows"
+                :key="`${row.entryId}-${row.stage}-${rowIndex}`"
+                class="flex items-center gap-2"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="truncate text-sm text-gray-800 dark:text-gray-100">{{ row.patternName }}</span>
+                    <span
+                      v-if="row.stage"
+                      class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                      :class="row.stage === '定金'
+                        ? 'bg-qhx-primary/10 text-qhx-primary'
+                        : 'bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-300'"
+                    >
+                      {{ row.stage }}
+                    </span>
+                  </div>
+                  <p v-if="row.note" class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">{{ row.note }}</p>
+                </div>
+                <span class="shrink-0 text-sm font-semibold text-gray-800 dark:text-gray-100">¥{{ row.amount }}</span>
+                <button
+                  v-if="group.rows.findIndex((r) => r.entryId === row.entryId) === rowIndex"
+                  type="button"
+                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700"
+                  aria-label="移出"
+                  @click="removeFromPlanCart(row.entryId)"
+                >
+                  <UIcon name="i-heroicons-x-mark" class="h-3.5 w-3.5" />
+                </button>
+                <span v-else class="h-6 w-6 shrink-0" />
+              </div>
+            </div>
+            <div class="mt-3 flex justify-end">
+              <button
+                type="button"
+                class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
+                @click="generatePlanFromGroup(group, $event)"
+              >
+                生成定尾计划
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center justify-between border-t border-gray-200/60 px-4 py-3 dark:border-gray-700">
+          <span class="text-sm text-gray-500 dark:text-gray-400">共 {{ planCartGroups.length }} 个顶级图鉴</span>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            @click="clearPlanCart"
+          >
+            清空全部
+          </button>
+        </div>
+      </div>
+    </QhxModal>
+
+    <QhxModal
+      v-model="showImportPlanAfterClothesConfirm"
+      @close="cancelClothesImportPlanFlow"
+    >
+      <div class="w-[min(calc(100vw-2rem),360px)] rounded-[12px] bg-white p-4 shadow-lg dark:bg-gray-800">
+        <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+          导入定尾计划？
+        </h3>
+        <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+          服饰已加入衣柜，且未关联定尾计划。是否根据版型定金/尾款导入一份定尾计划，并关联到刚添加的服饰？
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="px-4 py-2 text-sm rounded-full border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300"
+            @click="cancelClothesImportPlanFlow"
+          >
+            否
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-2 text-sm font-medium text-white hover:bg-qhx-primaryHover"
+            @click="confirmImportPlanAfterClothes"
+          >
+            是
+          </button>
+        </div>
+      </div>
+    </QhxModal>
+
+    <QhxModal
+      v-model="showClothesImportPlanStagePicker"
+      @close="cancelClothesImportPlanFlow"
+    >
+      <div class="flex max-h-[min(640px,calc(100dvh-4rem))] w-[95vw] max-w-md flex-col overflow-hidden rounded-2xl border border-gray-200/60 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800">
+        <div class="flex shrink-0 items-center justify-between border-b border-gray-200/60 px-4 py-3 dark:border-gray-700">
+          <h3 class="text-base font-semibold text-gray-800 dark:text-gray-100">选择定金/尾款</h3>
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
+            aria-label="关闭"
+            @click="cancelClothesImportPlanFlow"
+          >
+            <UIcon name="i-heroicons-x-mark" class="h-5 w-5" />
+          </button>
+        </div>
+        <div class="flex shrink-0 items-center justify-between gap-2 px-4 py-2 text-xs text-gray-500 dark:text-gray-400">
+          <span>有金额带金额，无则 0；有时间带截止时间</span>
+          <div class="flex gap-2">
+            <button type="button" class="text-qhx-primary" @click="selectAllClothesImportPlanStages(true)">全选</button>
+            <button type="button" class="text-gray-500" @click="selectAllClothesImportPlanStages(false)">清空</button>
+          </div>
+        </div>
+        <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3">
+          <button
+            v-for="row in clothesImportPlanStageOptions"
+            :key="row.id"
+            type="button"
+            class="flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors"
+            :class="row.selected
+              ? 'border-qhx-primary bg-qhx-primary/5'
+              : 'border-gray-200 dark:border-gray-700'"
+            @click="toggleClothesImportPlanStage(row.id)"
+          >
+            <span
+              class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border"
+              :class="row.selected
+                ? 'border-qhx-primary bg-qhx-primary text-white'
+                : 'border-gray-300 dark:border-gray-600'"
+            >
+              <UIcon v-if="row.selected" name="i-heroicons-check-20-solid" class="h-3.5 w-3.5" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ row.patternName }}</span>
+                <span
+                  class="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  :class="row.stage === '定金'
+                    ? 'bg-qhx-primary/10 text-qhx-primary'
+                    : 'bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-300'"
+                >
+                  {{ row.stage }}
+                </span>
+              </div>
+              <p v-if="row.note" class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">{{ row.note }}</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                金额 {{ row.amount }}
+                <span v-if="row.endTime"> · 截止 {{ dayjs(row.endTime).format('YY-MM-DD HH:mm') }}</span>
+              </p>
+            </div>
+          </button>
+        </div>
+        <div class="flex shrink-0 justify-end gap-2 border-t border-gray-200/60 px-4 py-3 dark:border-gray-700">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            @click="cancelClothesImportPlanFlow"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-full bg-qhx-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-qhx-primaryHover"
+            @click="confirmClothesImportPlanStages($event)"
+          >
+            下一步
+          </button>
+        </div>
+      </div>
+    </QhxModal>
+
+    <QhxModal
+      v-model="showDeletePlanForeignConfirm"
+      :close-on-backdrop="!deletePlanForeignLoading"
+    >
+      <div class="w-[min(calc(100vw-2rem),360px)] rounded-[12px] bg-white p-4 shadow-lg dark:bg-gray-800">
+        <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+          确认移除定尾投稿
+        </h3>
+        <p class="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+          将把「{{ deletePlanForeignTarget?.plan?.plan_name || '未命名计划' }}」从本图鉴定尾中移除，计划本身不会被删除。是否继续？
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="px-4 py-2 text-sm rounded-full border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 disabled:opacity-50"
+            :disabled="deletePlanForeignLoading"
+            @click="showDeletePlanForeignConfirm = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm rounded-full bg-red-500 text-white hover:bg-red-600 disabled:opacity-50"
+            :disabled="deletePlanForeignLoading"
+            @click="confirmDeletePlanForeign"
+          >
+            <UIcon
+              v-if="deletePlanForeignLoading"
+              name="i-heroicons-arrow-path"
+              class="h-4 w-4 animate-spin"
+            />
+            {{ deletePlanForeignLoading ? '删除中…' : '确认删除' }}
           </button>
         </div>
       </div>

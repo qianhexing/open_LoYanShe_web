@@ -78,6 +78,7 @@ import {
 import {
   nativeBack,
   nativeReloadHome,
+  nativeMarkPendingRefresh,
   navigateBackInShell,
 } from '@/utils/nativeShell'
 
@@ -186,7 +187,8 @@ function onSuccess(community: Community) {
     })
     return
   }
-  // iOS / Android / 鸿蒙：先刷原生首页，再关发帖壳（勿仅 router.push 详情）
+  // iOS / Android：mark 待刷 + 即时 reloadHome；关壳回列表时再消费
+  nativeMarkPendingRefresh({ pages: ['home'], reset: true })
   if (nativeReloadHome({ reset: true, community_id: communityId })) {
     if (!nativeBack() && !navigateBackInShell()) {
       void router.push(`/community/detail/${communityId}`)
